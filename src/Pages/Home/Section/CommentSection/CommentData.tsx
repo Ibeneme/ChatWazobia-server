@@ -1,4 +1,3 @@
-
 interface CommentProps {
   name: string;
   date: string;
@@ -9,7 +8,7 @@ const CommentData: CommentProps[] = [
   {
     name: "John Doe",
     date: "January 10, 2025",
-    text: "This app has changed how I communicate with my team across borders. Absolutely amazing!",
+    text: "This beautifully highlights Nigeria's incredible cultural richness! It's amazing how over 600 languages connect people and preserve such a unique heritage.",
   },
   {
     name: "Jane Smith",
@@ -34,4 +33,3 @@ const CommentData: CommentProps[] = [
 ];
 
 export default CommentData;
-
