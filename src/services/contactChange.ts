@@ -1,0 +1,127 @@
+import crypto from 'crypto';
+
+import { env } from '../config/env';
+import { ContactChangeModel } from '../models/ContactChange';
+import { UserModel, toUserDto } from '../models/User';
+import { emitToUser } from '../socket/hub';
+import type { User } from '../types/shared';
+import { AppError, badRequest, notFound, tooMany } from '../utils/errors';
+import { normalizePhone } from '../utils/phone';
+import { sendEmailCode } from './email';
+import { sendSms } from './sms';
+
+const TTL_MS = 10 * 60_000;
+const COOLDOWN_MS = 30_000;
+const MAX_ATTEMPTS = 5;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const hash = (userId: string, slot: 'old' | 'new', code: string) => crypto.createHmac('sha256', env.OTP_SECRET).update(`change:${userId}:${slot}:${code}`).digest('hex');
+const newCode = () => crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+const same = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+async function deliver(kind: 'phone' | 'email', to: string, code: string, slot: 'old' | 'new'): Promise<void> {
+  if (kind === 'email') return sendEmailCode(to, code, slot === 'old' ? 'current' : 'new');
+  const body =
+    slot === 'old'
+      ? `Chat WaZoBia: someone is changing the phone number on your account. Code: ${code}. Don't share it. If this wasn't you, ignore this.`
+      : `Chat WaZoBia: your code to confirm this number is ${code}. It expires in 10 minutes.`;
+  await sendSms(to, body);
+}
+
+/**
+ * Starts changing my phone number or email: a code goes to the current one (when there is one)
+ * and another to the new one. Both are needed to finish. Codes come back only in dev mode.
+ */
+export async function startChange(userId: string, kind: 'phone' | 'email', raw: string): Promise<{ to: { old: string | null; new: string }; devCodes?: { old: string | null; new: string } }> {
+  const user = await UserModel.findById(userId);
+  if (!user) throw notFound('USER_NOT_FOUND', 'Account not found.');
+
+  let value: string;
+  let current: string | null;
+  if (kind === 'phone') {
+    const phone = normalizePhone(raw);
+    if (!phone) throw badRequest('INVALID_PHONE', 'Enter a valid phone number.');
+    value = phone;
+    current = user.phoneNumber;
+    if (value === current) throw badRequest('SAME_VALUE', 'That is already your number.');
+    if (await UserModel.exists({ phoneNumber: value })) throw badRequest('PHONE_TAKEN', 'Another account uses that number.');
+  } else {
+    value = raw.trim().toLowerCase();
+    if (!EMAIL.test(value) || value.length > 254) throw badRequest('VALIDATION_ERROR', 'Enter a valid email address.');
+    current = user.email ?? null;
+    if (value === current) throw badRequest('SAME_VALUE', 'That is already your email.');
+    if (await UserModel.exists({ email: value })) throw badRequest('EMAIL_TAKEN', 'Another account uses that email.');
+  }
+
+  const pending = await ContactChangeModel.findOne({ userId });
+  if (pending && Date.now() - pending.sentAt.getTime() < COOLDOWN_MS) {
+    throw tooMany('OTP_COOLDOWN', 'Please wait a few seconds before asking for new codes.');
+  }
+
+  const oldCode = current ? newCode() : null;
+  const freshCode = newCode();
+  await ContactChangeModel.findOneAndUpdate(
+    { userId },
+    {
+      userId,
+      kind,
+      newValue: value,
+      oldCode: oldCode ? hash(userId, 'old', oldCode) : null,
+      newCode: hash(userId, 'new', freshCode),
+      attempts: 0,
+      expiresAt: new Date(Date.now() + TTL_MS),
+      sentAt: new Date(),
+    },
+    { upsert: true },
+  );
+  if (current && oldCode) await deliver(kind, current, oldCode, 'old');
+  await deliver(kind, value, freshCode, 'new');
+
+  const mask = (text: string) => (kind === 'email' ? text.replace(/^(.).*(@.*)$/, '$1•••$2') : `•••${text.slice(-4)}`);
+  return {
+    to: { old: current ? mask(current) : null, new: mask(value) },
+    ...(env.OTP_DEV_EXPOSE ? { devCodes: { old: oldCode, new: freshCode } } : {}),
+  };
+}
+
+/** Finishes the change with both codes; tells my other devices. */
+export async function confirmChange(userId: string, codes: { old?: string; new: string }): Promise<User> {
+  const pending = await ContactChangeModel.findOne({ userId });
+  if (!pending || pending.expiresAt.getTime() < Date.now()) throw badRequest('NO_CHANGE_PENDING', 'Those codes expired. Start again.');
+  if (pending.attempts >= MAX_ATTEMPTS) {
+    await pending.deleteOne();
+    throw tooMany('OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Start again.');
+  }
+  const oldOk = pending.oldCode === null || (codes.old !== undefined && same(pending.oldCode, hash(userId, 'old', codes.old)));
+  const newOk = same(pending.newCode, hash(userId, 'new', codes.new));
+  if (!oldOk || !newOk) {
+    await ContactChangeModel.updateOne({ userId }, { $inc: { attempts: 1 } });
+    throw badRequest('OTP_INVALID', 'A code you entered is incorrect.');
+  }
+
+  const field = pending.kind === 'phone' ? 'phoneNumber' : 'email';
+  try {
+    await UserModel.updateOne({ _id: userId }, { $set: { [field]: pending.newValue } });
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) {
+      throw badRequest(pending.kind === 'phone' ? 'PHONE_TAKEN' : 'EMAIL_TAKEN', 'Another account took that in the meantime.');
+    }
+    throw error;
+  }
+  await pending.deleteOne();
+  const user = await UserModel.findById(userId);
+  if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'Account not found.');
+  const dto = toUserDto(user);
+  emitToUser(userId, 'userUpdated', dto);
+  return dto;
+}
+
+/** Removes my email (no codes needed: it only takes a way to reach me away). */
+export async function removeEmail(userId: string): Promise<User> {
+  await UserModel.updateOne({ _id: userId }, { $unset: { email: 1 } });
+  const user = await UserModel.findById(userId);
+  if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'Account not found.');
+  const dto = toUserDto(user);
+  emitToUser(userId, 'userUpdated', dto);
+  return dto;
+}

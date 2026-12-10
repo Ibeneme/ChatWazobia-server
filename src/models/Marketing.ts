@@ -1,0 +1,78 @@
+import { Schema, model } from 'mongoose';
+
+/** One push in the daily plan: written by an admin, or picked each day from the game templates. */
+export interface IMarketingSlot {
+  slotId: string;
+  /** Local time, HH:MM, in the plan's time zone. */
+  time: string;
+  mode: 'auto' | 'custom';
+  title: string;
+  body: string;
+  /** Screen it opens, such as /games. */
+  route: string;
+}
+
+export interface IMarketingPlan {
+  key: 'main';
+  enabled: boolean;
+  timezone: string;
+  slots: IMarketingSlot[];
+  updatedBy: string | null;
+}
+
+const slotSchema = new Schema<IMarketingSlot>(
+  {
+    slotId: { type: String, required: true },
+    time: { type: String, required: true },
+    mode: { type: String, enum: ['auto', 'custom'], default: 'auto' },
+    title: { type: String, default: '' },
+    body: { type: String, default: '' },
+    route: { type: String, default: '/games' },
+  },
+  { _id: false },
+);
+
+export const MarketingPlanModel = model<IMarketingPlan>(
+  'MarketingPlan',
+  new Schema<IMarketingPlan>(
+    {
+      key: { type: String, enum: ['main'], unique: true, default: 'main' },
+      enabled: { type: Boolean, default: false },
+      timezone: { type: String, default: 'Africa/Lagos' },
+      slots: { type: [slotSchema], default: [] },
+      updatedBy: { type: String, default: null },
+    },
+    { timestamps: true },
+  ),
+);
+
+/** A push sent by an admin or the daily plan; one per slot per day keeps the plan from repeating. */
+export interface IAnnouncement {
+  title: string;
+  body: string;
+  route: string;
+  audience: 'all' | 'selected';
+  userIds: string[];
+  sentBy: string | null;
+  /** Set for daily-plan sends: `<YYYY-MM-DD>:<slotId>`. */
+  planKey: string | null;
+  reached: number;
+  createdAt: Date;
+}
+
+export const AnnouncementModel = model<IAnnouncement>(
+  'Announcement',
+  new Schema<IAnnouncement>(
+    {
+      title: { type: String, required: true },
+      body: { type: String, required: true },
+      route: { type: String, default: '' },
+      audience: { type: String, enum: ['all', 'selected'], required: true },
+      userIds: { type: [String], default: [] },
+      sentBy: { type: String, default: null },
+      planKey: { type: String, default: null, unique: true, sparse: true },
+      reached: { type: Number, default: 0 },
+    },
+    { timestamps: true },
+  ),
+);
