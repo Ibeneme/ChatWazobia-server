@@ -71,6 +71,8 @@ const schema = z.object({
 
   EMAIL_USER: optional,
   EMAIL_PASS: optional,
+  /** Sender shown on emails, e.g. "ChatWazobia AI" <noreply@chatwazobiaai.com>. */
+  EMAIL_FROM: optional,
   JWT_SECRET: optional,
   ADMIN_REGISTRATION_KEY: optional,
   /** Comma-separated admin emails; defaults to the two in config/admins.ts. */

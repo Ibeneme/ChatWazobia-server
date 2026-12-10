@@ -65,6 +65,7 @@ export type ErrorCode =
   | 'ALREADY_REPORTED'
   | 'PHONE_TAKEN'
   | 'EMAIL_TAKEN'
+  | 'EMAIL_DISPOSABLE'
   | 'EMAIL_UNAVAILABLE'
   | 'SAME_VALUE'
   | 'NO_CHANGE_PENDING'

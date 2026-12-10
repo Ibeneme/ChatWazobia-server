@@ -15,7 +15,7 @@ export async function sendWaitlistConfirmation(toEmail: string): Promise<void> {
     return;
   }
   const mailOptions = {
-    from: `"Chat Wazobia AI" <${env.EMAIL_USER}>`,
+    from: sender(),
     to: toEmail,
     subject: "You're on the Waitlist – Chat Wazobia AI",
     html: `
@@ -117,14 +117,44 @@ export async function sendWaitlistConfirmation(toEmail: string): Promise<void> {
   await transporter.sendMail(mailOptions);
 }
 
+/** Who emails come from. Gmail shows this name, and the address once it is set up as a "Send mail as" alias. */
+const sender = () => env.EMAIL_FROM || `"ChatWazobia AI" <${env.EMAIL_USER}>`;
+const NO_REPLY = 'noreply@chatwazobiaai.com';
+
+const LEADS: Record<'current' | 'new' | 'signup', { subject: string; lead: string }> = {
+  current: { subject: 'Confirm your email change', lead: 'Someone is changing the email on your ChatWazobia account. If this is you, enter this code in the app.' },
+  new: { subject: 'Confirm your email', lead: 'Enter this code in the ChatWazobia app to confirm this email for your account.' },
+  signup: { subject: 'Verify your email', lead: 'Welcome to ChatWazobia. Enter this code in the app to verify your email and finish setting up your account.' },
+};
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
 /** Sends a verification code by email. Throws when email is not set up on the server. */
-export async function sendEmailCode(toEmail: string, code: string, purpose: 'current' | 'new'): Promise<void> {
+export async function sendEmailCode(toEmail: string, code: string, purpose: 'current' | 'new' | 'signup'): Promise<void> {
   if (!transporter) throw new AppError(503, 'EMAIL_UNAVAILABLE', 'Email is not available right now.');
-  const lead = purpose === 'current' ? 'Someone is changing the email on your Chat WaZoBia account.' : 'Confirm this email for your Chat WaZoBia account.';
-  await transporter.sendMail({
-    from: `"Chat WaZoBia" <${env.EMAIL_USER}>`,
-    to: toEmail,
-    subject: `Your Chat WaZoBia code: ${code}`,
-    text: `${lead}\n\nYour code is ${code}. It expires in 10 minutes.\n\nIf this wasn't you, ignore this email and don't share the code.`,
-  });
+  const { subject, lead } = LEADS[purpose];
+  const footer = "The code expires in 10 minutes. If this wasn't you, ignore this email and never share the code.";
+  try {
+    await transporter.sendMail({
+      from: sender(),
+      replyTo: NO_REPLY,
+      to: toEmail,
+      subject: `${code} is your ChatWazobia code`,
+      text: `${subject}\n\n${lead}\n\nYour code: ${code}\n\n${footer}\n\nChatWazobia AI · www.chatwazobiaai.com`,
+      html: `<!doctype html><html><body style="margin:0;background:#f2f2f2;font-family:Helvetica,Arial,sans-serif;color:#0a0a0a">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;padding:32px">
+<tr><td style="font-size:14px;font-weight:700;letter-spacing:.4px">ChatWazobia AI</td></tr>
+<tr><td style="padding-top:24px;font-size:22px;font-weight:700">${escapeHtml(subject)}</td></tr>
+<tr><td style="padding-top:12px;font-size:15px;line-height:1.6;color:#3a3a3a">${escapeHtml(lead)}</td></tr>
+<tr><td style="padding-top:24px"><div style="background:#0a0a0a;color:#ffffff;border-radius:12px;padding:18px;text-align:center;font-size:32px;font-weight:700;letter-spacing:10px">${escapeHtml(code)}</div></td></tr>
+<tr><td style="padding-top:20px;font-size:13px;line-height:1.6;color:#8c8c8c">${escapeHtml(footer)}</td></tr>
+</table>
+<p style="font-size:12px;color:#8c8c8c">ChatWazobia AI · <a href="https://www.chatwazobiaai.com" style="color:#8c8c8c">www.chatwazobiaai.com</a> · Please don't reply to this email.</p>
+</td></tr></table></body></html>`,
+    });
+  } catch (error) {
+    logger.error('Could not send an email code', error);
+    throw new AppError(503, 'EMAIL_UNAVAILABLE', 'We could not send the email. Check the address and try again.');
+  }
 }

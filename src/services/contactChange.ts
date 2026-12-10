@@ -14,13 +14,20 @@ const TTL_MS = 10 * 60_000;
 const COOLDOWN_MS = 30_000;
 const MAX_ATTEMPTS = 5;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** Common throwaway-email services. */
+const DISPOSABLE = new Set([
+  'mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'sharklasers.com', '10minutemail.com', 'temp-mail.org', 'tempmail.com',
+  'yopmail.com', 'trashmail.com', 'getnada.com', 'dispostable.com', 'maildrop.cc', 'mohmal.com', 'emailondeck.com', 'fakeinbox.com',
+  'throwawaymail.com', 'mintemail.com', 'tempail.com', 'mailnesia.com', 'mytemp.email', 'tempr.email', 'discard.email', 'burnermail.io',
+  '1secmail.com', 'moakt.com', 'spamgourmet.com', 'tempmailo.com', 'emailfake.com', 'inboxkitten.com', 'mail.tm',
+]);
 
 const hash = (userId: string, slot: 'old' | 'new', code: string) => crypto.createHmac('sha256', env.OTP_SECRET).update(`change:${userId}:${slot}:${code}`).digest('hex');
 const newCode = () => crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
 const same = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-async function deliver(kind: 'phone' | 'email', to: string, code: string, slot: 'old' | 'new'): Promise<void> {
-  if (kind === 'email') return sendEmailCode(to, code, slot === 'old' ? 'current' : 'new');
+async function deliver(kind: 'phone' | 'email', to: string, code: string, slot: 'old' | 'new', firstEmail = false): Promise<void> {
+  if (kind === 'email') return sendEmailCode(to, code, slot === 'old' ? 'current' : firstEmail ? 'signup' : 'new');
   const body =
     slot === 'old'
       ? `Chat WaZoBia: someone is changing the phone number on your account. Code: ${code}. Don't share it. If this wasn't you, ignore this.`
@@ -48,6 +55,8 @@ export async function startChange(userId: string, kind: 'phone' | 'email', raw: 
   } else {
     value = raw.trim().toLowerCase();
     if (!EMAIL.test(value) || value.length > 254) throw badRequest('VALIDATION_ERROR', 'Enter a valid email address.');
+    // Throwaway inboxes make it easy to open many fake accounts.
+    if (DISPOSABLE.has(value.split('@')[1] ?? '')) throw badRequest('EMAIL_DISPOSABLE', 'Use your own email, not a temporary one.');
     current = user.email ?? null;
     if (value === current) throw badRequest('SAME_VALUE', 'That is already your email.');
     if (await UserModel.exists({ email: value })) throw badRequest('EMAIL_TAKEN', 'Another account uses that email.');
@@ -75,7 +84,7 @@ export async function startChange(userId: string, kind: 'phone' | 'email', raw: 
     { upsert: true },
   );
   if (current && oldCode) await deliver(kind, current, oldCode, 'old');
-  await deliver(kind, value, freshCode, 'new');
+  await deliver(kind, value, freshCode, 'new', !current);
 
   const mask = (text: string) => (kind === 'email' ? text.replace(/^(.).*(@.*)$/, '$1•••$2') : `•••${text.slice(-4)}`);
   return {
