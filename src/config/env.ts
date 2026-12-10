@@ -35,6 +35,8 @@ const schema = z.object({
   CALL_RECONNECT_GRACE_SECONDS: z.coerce.number().int().min(2).max(120).default(30),
   /** Returns the OTP in the API response. Never allowed in production. */
   OTP_DEV_EXPOSE: bool(false),
+  /** Turns off OTP rate limits and cooldowns, for testing. Switch off before launch. */
+  OTP_NO_LIMITS: bool(false),
   DEFAULT_PHONE_REGION: z.string().length(2).default('NG'),
   CORS_ORIGINS: z.string().default('*'),
   PUBLIC_BASE_URL: optional,

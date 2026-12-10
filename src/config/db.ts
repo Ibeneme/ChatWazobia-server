@@ -10,7 +10,9 @@ export async function connectDatabase(): Promise<void> {
 
   if (env.USE_MEMORY_DB || !uri) {
     // Development convenience: an ephemeral MongoDB so the API runs with zero setup.
-    const { MongoMemoryServer } = await import('mongodb-memory-server');
+    // A dev-only package: loaded by name so production builds don't need it installed.
+    const devOnly = 'mongodb-memory-server';
+    const { MongoMemoryServer } = (await import(devOnly)) as { MongoMemoryServer: { create(): Promise<{ getUri(db: string): string; stop(): Promise<boolean> }> } };
     const server = await MongoMemoryServer.create();
     memoryServer = server;
     uri = server.getUri('chatwazobia');

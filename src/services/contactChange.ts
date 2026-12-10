@@ -63,7 +63,7 @@ export async function startChange(userId: string, kind: 'phone' | 'email', raw: 
   }
 
   const pending = await ContactChangeModel.findOne({ userId });
-  if (pending && Date.now() - pending.sentAt.getTime() < COOLDOWN_MS) {
+  if (pending && !env.OTP_NO_LIMITS && Date.now() - pending.sentAt.getTime() < COOLDOWN_MS) {
     throw tooMany('OTP_COOLDOWN', 'Please wait a few seconds before asking for new codes.');
   }
 
@@ -97,7 +97,7 @@ export async function startChange(userId: string, kind: 'phone' | 'email', raw: 
 export async function confirmChange(userId: string, codes: { old?: string; new: string }): Promise<User> {
   const pending = await ContactChangeModel.findOne({ userId });
   if (!pending || pending.expiresAt.getTime() < Date.now()) throw badRequest('NO_CHANGE_PENDING', 'Those codes expired. Start again.');
-  if (pending.attempts >= MAX_ATTEMPTS) {
+  if (pending.attempts >= MAX_ATTEMPTS && !env.OTP_NO_LIMITS) {
     await pending.deleteOne();
     throw tooMany('OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Start again.');
   }

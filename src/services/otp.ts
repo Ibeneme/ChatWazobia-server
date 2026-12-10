@@ -24,7 +24,7 @@ export async function generateAndSendOtp(phoneNumber: string): Promise<string> {
   let count = 1;
   let windowStartedAt = new Date(now);
 
-  if (existing) {
+  if (existing && !env.OTP_NO_LIMITS) {
     const sinceLast = now - existing.lastSentAt.getTime();
     if (sinceLast < env.OTP_RESEND_COOLDOWN_SECONDS * 1000) {
       const wait = Math.ceil((env.OTP_RESEND_COOLDOWN_SECONDS * 1000 - sinceLast) / 1000);
@@ -61,7 +61,7 @@ export async function verifyOtp(phoneNumber: string, code: string): Promise<void
   const existing = await OtpModel.findOne({ phoneNumber });
   if (!existing) throw badRequest('OTP_EXPIRED', 'No verification code found. Please request a new one.');
   if (Date.now() > existing.expiresAt.getTime()) throw badRequest('OTP_EXPIRED', 'This code has expired. Please request a new one.');
-  if (existing.attempts >= MAX_VERIFY_ATTEMPTS) {
+  if (existing.attempts >= MAX_VERIFY_ATTEMPTS && !env.OTP_NO_LIMITS) {
     throw tooMany('OTP_TOO_MANY_ATTEMPTS', 'Too many incorrect attempts. Please request a new code.');
   }
   if (!safeEqual(existing.otp, hashOtp(phoneNumber, code))) {
