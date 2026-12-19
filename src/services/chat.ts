@@ -595,6 +595,8 @@ async function resolveTargetLanguage(userId: string, requested?: string): Promis
 
 /** Translates a text message or a voice-note transcript. Results are cached on the message. */
 export async function translateMessage(userId: string, messageId: string, requested?: string): Promise<Message> {
+  const own = await MessageModel.findOne({ messageId, senderId: userId, type: 'voice' }).select('_id').lean();
+  if (own) throw forbidden('Only the people a voice note was sent to can translate it.');
   const message = await findOwnedMessage(messageId, userId);
   const language = await resolveTargetLanguage(userId, requested);
   if (readTranslation(message, language)) return toMessageDto(message);
