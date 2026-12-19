@@ -518,7 +518,7 @@ export type CallEndReason =
 /** A call inside a group or team. Everyone connects to everyone (up to GROUP_CALL_MAX people). */
 export interface GroupCallSession {
   callId: string;
-  /** The group's or team's conversation id ("g" + group id). */
+  /** The group's or team's conversation id ("g" + group id); empty for a conference, which has no group. */
   messagesArrayID: string;
   groupName: string;
   type: CallType;
@@ -570,6 +570,13 @@ export interface ClientToServerEvents {
     payload: { callId: string; groupId: string; type: CallType; memberIds: string[] },
     ack?: AckFn<GroupCallSession>,
   ) => void;
+  /** Turns an answered one-to-one call into a conference and rings the people picked. */
+  'gcall:conference': (
+    payload: { callId: string; fromCallId: string; type: CallType; memberIds: string[] },
+    ack?: AckFn<GroupCallSession>,
+  ) => void;
+  /** Rings more people into a group call or conference I'm in. */
+  'gcall:invite': (payload: { callId: string; memberIds: string[] }, ack?: AckFn<GroupCallSession>) => void;
   'gcall:join': (payload: { callId: string }, ack?: AckFn<GroupCallSession>) => void;
   'gcall:decline': (payload: { callId: string }) => void;
   'gcall:leave': (payload: { callId: string }) => void;
@@ -697,6 +704,8 @@ export interface ServerToClientEvents {
   'gcall:media': (payload: { callId: string; userId: string; muted: boolean; cameraOff: boolean }) => void;
   /** Stop ringing for this call (answered elsewhere, declined, timed out, or ended). */
   'gcall:stopRinging': (payload: { callId: string }) => void;
+  /** The person I'm on a one-to-one call with turned it into a conference: move across. */
+  'gcall:upgrade': (payload: { fromCallId: string; session: GroupCallSession }) => void;
   'call:ringing': (payload: { callId: string }) => void;
   'call:accepted': (payload: { callId: string }) => void;
   'call:ended': (payload: {

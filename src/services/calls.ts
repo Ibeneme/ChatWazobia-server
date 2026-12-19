@@ -81,6 +81,13 @@ function requireParticipant(callId: string, userId: string): LiveCall {
 
 const otherParty = (call: LiveCall, userId: string) => (call.callerId === userId ? call.calleeId : call.callerId);
 
+/** The other person in my answered call, for turning it into a conference. */
+export function answeredPartner(userId: string, callId: string): string {
+  const call = requireParticipant(callId, userId);
+  if (call.status !== 'active') throw badRequest('VALIDATION_ERROR', 'Add people once the call is answered.');
+  return otherParty(call, userId);
+}
+
 async function sessionFor(call: LiveCall, viewerId: string): Promise<CallSession> {
   const peerId = otherParty(call, viewerId);
   return {
@@ -344,8 +351,42 @@ export async function listCalls(userId: string, filter: 'all' | 'missed'): Promi
   return calls.map((call) => toRecord(call, userId, peers));
 }
 
-export function iceServers(): IceServer[] {
-  const servers: IceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+const STUN: IceServer = { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] };
+/** Relay logins from Cloudflare last a day; a new one is fetched well before that runs out. */
+const TURN_TTL_SECONDS = 24 * 60 * 60;
+let cloudflareTurn: { server: IceServer; expiresAt: number } | null = null;
+
+async function cloudflareTurnServer(): Promise<IceServer | null> {
+  if (!env.CLOUDFLARE_TURN_KEY_ID || !env.CLOUDFLARE_TURN_API_TOKEN) return null;
+  if (cloudflareTurn && cloudflareTurn.expiresAt > Date.now()) return cloudflareTurn.server;
+  try {
+    const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.CLOUDFLARE_TURN_KEY_ID}/credentials/generate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.CLOUDFLARE_TURN_API_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ttl: TURN_TTL_SECONDS }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error(`Cloudflare TURN answered ${response.status}`);
+    const body = (await response.json()) as { iceServers?: { urls: string | string[]; username?: string; credential?: string } };
+    const found = body.iceServers;
+    if (!found?.username || !found.credential) throw new Error('Cloudflare TURN sent no login');
+    const urls = Array.isArray(found.urls) ? found.urls : [found.urls];
+    const server: IceServer = { urls, username: found.username, credential: found.credential };
+    // Refresh at half the lifetime, so a call never starts with a login about to expire.
+    cloudflareTurn = { server, expiresAt: Date.now() + (TURN_TTL_SECONDS * 1000) / 2 };
+    return server;
+  } catch (error) {
+    logger.error('Cloudflare TURN credentials failed', error);
+    // Keep using the last login while it is still valid.
+    return cloudflareTurn?.server ?? null;
+  }
+}
+
+/** Where phones find each other: STUN always, plus a TURN relay for networks that block direct calls. */
+export async function iceServers(): Promise<IceServer[]> {
+  const servers: IceServer[] = [STUN];
+  const relay = await cloudflareTurnServer();
+  if (relay) servers.push(relay);
   if (env.TURN_URLS && env.TURN_USERNAME && env.TURN_CREDENTIAL) {
     servers.push({
       urls: env.TURN_URLS.split(',').map((url) => url.trim()),
@@ -353,6 +394,7 @@ export function iceServers(): IceServer[] {
       credential: env.TURN_CREDENTIAL,
     });
   }
+  if (servers.length === 1) logger.warn('No TURN relay configured: calls between some networks will not connect.');
   return servers;
 }
 

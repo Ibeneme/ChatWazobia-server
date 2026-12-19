@@ -62,6 +62,8 @@ const schemas = {
   callRef: z.object({ callId }),
   callSync: z.object({ callId: callId.nullable() }),
   gcallStart: z.object({ callId, groupId: z.string().regex(/^g[a-f0-9]{24}$/), type: z.enum(['audio', 'video']), memberIds: z.array(id).min(1).max(20) }),
+  gcallConference: z.object({ callId, fromCallId: callId, type: z.enum(['audio', 'video']), memberIds: z.array(id).min(1).max(20) }),
+  gcallInvite: z.object({ callId, memberIds: z.array(id).min(1).max(20) }),
   gcallCurrent: z.object({ groupId: z.string().regex(/^g[a-f0-9]{24}$/) }),
   gcallMedia: z.object({ callId, muted: z.boolean(), cameraOff: z.boolean() }),
   callSignal: z.object({
@@ -240,6 +242,8 @@ export function initializeSocket(server: HttpServer): IoServer {
     );
 
     handle('gcall:start', schemas.gcallStart, (payload) => groupCalls.startGroupCall(userId, payload));
+    handle('gcall:conference', schemas.gcallConference, (payload) => groupCalls.startConference(userId, payload));
+    handle('gcall:invite', schemas.gcallInvite, (payload) => groupCalls.inviteToGroupCall(userId, payload));
     handle('gcall:join', schemas.callRef, (payload) => groupCalls.joinGroupCall(userId, payload.callId));
     handle('gcall:decline', schemas.callRef, async (payload) => groupCalls.declineGroupCall(userId, payload.callId));
     handle('gcall:leave', schemas.callRef, async (payload) => groupCalls.leaveGroupCall(userId, payload.callId));

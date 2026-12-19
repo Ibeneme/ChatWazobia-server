@@ -72,6 +72,9 @@ const schema = z.object({
   TURN_URLS: optional,
   TURN_USERNAME: optional,
   TURN_CREDENTIAL: optional,
+  /** Cloudflare Realtime TURN: relays calls when the two phones can't reach each other directly. */
+  CLOUDFLARE_TURN_KEY_ID: optional,
+  CLOUDFLARE_TURN_API_TOKEN: optional,
   /** Optional: only needed when Expo push security is switched on for the project. */
   EXPO_ACCESS_TOKEN: optional,
 

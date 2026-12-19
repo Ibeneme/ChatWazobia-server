@@ -10,6 +10,7 @@ import { UserModel, toUserDto, type UserDoc } from '../models/User';
 import { deleteAccount } from '../services/account';
 import { linkNewUserToContacts } from '../services/chat';
 import { generateAndSendOtp, verifyOtp } from '../services/otp';
+import { removePushToken } from '../services/push';
 import { generateAccessToken, issueRefreshToken, revokeRefreshToken, rotateRefreshToken } from '../services/token';
 import { disconnectUser, emitToUser } from '../socket/hub';
 import type { AuthSession } from '../types/shared';
@@ -24,6 +25,7 @@ const router = Router();
 const phoneSchema = z.object({ phoneNumber: z.string().trim().min(7).max(20) });
 const verifySchema = phoneSchema.extend({ otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be 6 digits') });
 const refreshSchema = z.object({ refreshToken: z.string().min(20) });
+const logoutSchema = refreshSchema.extend({ pushToken: z.string().max(300).optional() });
 const updateSchema = z
   .object({
     username: z.string().trim().min(3).max(40).optional(),
@@ -106,7 +108,10 @@ router.post(
 router.post(
   '/logout',
   asyncHandler(async (req, res) => {
-    await revokeRefreshToken(parseBody(req, refreshSchema).refreshToken);
+    const body = parseBody(req, logoutSchema);
+    const userId = await revokeRefreshToken(body.refreshToken);
+    // This phone stops getting the account's calls and notifications, even if the app's own removal failed.
+    if (userId && body.pushToken) await removePushToken(userId, body.pushToken);
     sendSuccess(res, 'Logged out');
   }),
 );

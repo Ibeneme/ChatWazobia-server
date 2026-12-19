@@ -17,9 +17,12 @@ router.get(
   }),
 );
 
-router.get('/ice-servers', (_req, res) => {
-  sendSuccess(res, 'ICE servers', { iceServers: iceServers() });
-});
+router.get(
+  '/ice-servers',
+  asyncHandler(async (_req, res) => {
+    sendSuccess(res, 'ICE servers', { iceServers: await iceServers() });
+  }),
+);
 
 router.get(
   '/scheduled',

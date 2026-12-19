@@ -103,11 +103,14 @@ export async function rotateRefreshToken(token: string): Promise<{ userId: strin
   };
 }
 
-export async function revokeRefreshToken(token: string): Promise<void> {
+/** Ends a sign-in session. Returns whose it was, or null for a token that isn't valid. */
+export async function revokeRefreshToken(token: string): Promise<string | null> {
   try {
     const payload = decodeRefreshToken(token);
     await RefreshTokenModel.updateMany({ family: payload.family, revokedAt: null }, { revokedAt: new Date() });
+    return payload.userId;
   } catch {
     // Logging out with an invalid token is not an error.
+    return null;
   }
 }

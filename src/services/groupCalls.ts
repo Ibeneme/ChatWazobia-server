@@ -5,7 +5,9 @@ import { GROUP_CALL_MAX, type CallSignal, type CallType, type GroupCallSession }
 import { env } from '../config/env';
 import { AppError, badRequest, forbidden, notFound } from '../utils/errors';
 import { logger } from '../utils/logger';
+import { answeredPartner } from './calls';
 import { toPeer } from './chat';
+import { isBlockedBetween } from './moderation';
 import { pushText, pushToUser } from './push';
 
 const RING_TIMEOUT_MS = env.CALL_RING_SECONDS * 1000;
@@ -14,12 +16,15 @@ const RECONNECT_GRACE_MS = 20_000;
 
 interface GroupCall {
   callId: string;
-  groupId: string;
+  /** Null for a conference: a call between people that belongs to no group. */
+  groupId: string | null;
   groupName: string;
   type: CallType;
   hostId: string;
   joined: Set<string>;
   ringing: Set<string>;
+  /** Who may join a conference: everyone invited so far. Groups use their member list instead. */
+  allowed: Set<string>;
   startedAt: Date;
   ringTimer: NodeJS.Timeout | null;
 }
@@ -29,11 +34,18 @@ const live = new Map<string, GroupCall>();
 const graceTimers = new Map<string, NodeJS.Timeout>();
 
 const callOfGroup = (groupId: string) => [...live.values()].find((call) => call.groupId === groupId);
+/** People still being rung after a later invite; the first ring has its own timer. */
+const inviteTimers = new Map<string, NodeJS.Timeout>();
 const callsOfUser = (userId: string) => [...live.values()].filter((call) => call.joined.has(userId));
 
 async function memberIdsOf(groupId: string): Promise<string[]> {
   const group = await GroupModel.findById(groupId).select('members.userId').lean();
   return group ? group.members.map((member) => String(member.userId)) : [];
+}
+
+/** Who may be in this call: the group's members, or a conference's invitees. */
+async function allowedIn(call: GroupCall): Promise<string[]> {
+  return call.groupId ? memberIdsOf(call.groupId) : [...call.allowed];
 }
 
 async function sessionOf(call: GroupCall): Promise<GroupCallSession> {
@@ -42,7 +54,7 @@ async function sessionOf(call: GroupCall): Promise<GroupCallSession> {
   const byId = new Map(users.map((user) => [String(user._id), user]));
   return {
     callId: call.callId,
-    messagesArrayID: groupChatId(call.groupId),
+    messagesArrayID: call.groupId ? groupChatId(call.groupId) : '',
     groupName: call.groupName,
     type: call.type,
     hostId: call.hostId,
@@ -53,7 +65,9 @@ async function sessionOf(call: GroupCall): Promise<GroupCallSession> {
 }
 
 /** Tells every member of the group who is in its call, so the chat can offer "Join". */
-async function broadcastState(call: GroupCall | null, groupId: string): Promise<void> {
+async function broadcastState(call: GroupCall | null, groupId: string | null): Promise<void> {
+  // A conference has no group chat to show "Join" in.
+  if (!groupId) return;
   const members = await memberIdsOf(groupId);
   const session = call && live.get(call.callId) === call ? await sessionOf(call) : null;
   emitToUsers(members, 'gcall:state', { messagesArrayID: groupChatId(groupId), session });
@@ -68,6 +82,8 @@ function stopRinging(call: GroupCall, userIds: readonly string[]): void {
 function end(call: GroupCall): void {
   if (!live.delete(call.callId)) return;
   if (call.ringTimer) clearTimeout(call.ringTimer);
+  clearTimeout(inviteTimers.get(call.callId));
+  inviteTimers.delete(call.callId);
   stopRinging(call, [...call.ringing]);
   void broadcastState(null, call.groupId).catch((error: unknown) => logger.error('Group call state failed', error));
 }
@@ -99,6 +115,7 @@ export async function startGroupCall(
     hostId: userId,
     joined: new Set([userId]),
     ringing: new Set(invited),
+    allowed: new Set(),
     startedAt: new Date(),
     ringTimer: null,
   };
@@ -112,19 +129,109 @@ export async function startGroupCall(
   }, RING_TIMEOUT_MS);
 
   const session = await sessionOf(call);
-  emitToUsers(invited, 'gcall:incoming', session);
-  const caller = session.participants[0]?.name ?? '';
-  for (const id of invited) {
+  ring(call, session, invited);
+  await broadcastState(call, groupId);
+  return session;
+}
+
+/** Rings people for a call: on their open apps, and by push for phones that are asleep. */
+function ring(call: GroupCall, session: GroupCallSession, ids: string[]): void {
+  if (ids.length === 0) return;
+  emitToUsers(ids, 'gcall:incoming', session);
+  const caller = session.participants.find((peer) => peer._id === call.hostId)?.name ?? session.participants[0]?.name ?? '';
+  for (const id of ids) {
     void pushToUser(id, (language) => ({
-      title: `${group.name} · ${caller}`,
+      title: call.groupName ? `${call.groupName} · ${caller}` : caller,
       body: pushText(language, call.type === 'video' ? 'incomingVideo' : 'incomingAudio'),
-      data: { kind: 'groupCall', callId: call.callId, groupId: groupChatId(groupId) },
+      data: { kind: 'groupCall', callId: call.callId, groupId: call.groupId ? groupChatId(call.groupId) : '' },
       channelId: 'calls',
       collapseId: `gcall-${call.callId}`,
       ttl: Math.round(RING_TIMEOUT_MS / 1000),
     }));
   }
-  await broadcastState(call, groupId);
+}
+
+/** Keeps only people who exist, aren't in the call yet and haven't blocked (or been blocked by) the inviter. */
+async function invitable(userId: string, call: GroupCall | null, ids: readonly string[]): Promise<string[]> {
+  const wanted = [...new Set(ids)].filter((id) => id !== userId && !call?.joined.has(id) && !call?.ringing.has(id));
+  const found = await UserModel.find({ _id: { $in: wanted } }).select('_id').lean();
+  const existing = new Set(found.map((user) => String(user._id)));
+  const allowed: string[] = [];
+  for (const id of wanted) if (existing.has(id) && !(await isBlockedBetween(userId, id))) allowed.push(id);
+  return allowed;
+}
+
+/**
+ * Turns my answered one-to-one call into a conference: the other person is moved across
+ * and the people I picked are rung. Both phones then leave the one-to-one call.
+ */
+export async function startConference(
+  userId: string,
+  payload: { callId: string; fromCallId: string; type: CallType; memberIds: string[] },
+): Promise<GroupCallSession> {
+  const partner = answeredPartner(userId, payload.fromCallId);
+  if (callsOfUser(userId).length > 0) throw new AppError(409, 'CALL_BUSY', 'You are already in a call.');
+  const invited = (await invitable(userId, null, payload.memberIds)).filter((id) => id !== partner);
+  if (invited.length === 0) throw badRequest('VALIDATION_ERROR', 'Pick at least one person to add.');
+  if (invited.length + 2 > GROUP_CALL_MAX) throw badRequest('CALL_FULL', `A group call can have up to ${GROUP_CALL_MAX} people.`);
+
+  const call: GroupCall = {
+    callId: payload.callId,
+    groupId: null,
+    groupName: '',
+    type: payload.type,
+    hostId: userId,
+    joined: new Set([userId]),
+    ringing: new Set(invited),
+    allowed: new Set([userId, partner, ...invited]),
+    startedAt: new Date(),
+    ringTimer: null,
+  };
+  live.set(call.callId, call);
+  call.ringTimer = setTimeout(() => {
+    call.ringTimer = null;
+    stopRinging(call, [...call.ringing]);
+    if (call.joined.size <= 1) end(call);
+  }, RING_TIMEOUT_MS);
+
+  const session = await sessionOf(call);
+  // The person already on the line comes across without ringing.
+  emitToUser(partner, 'gcall:upgrade', { fromCallId: payload.fromCallId, session });
+  ring(call, session, invited);
+  return session;
+}
+
+/** Rings more people into a call I'm in. In a group call they must be members of the group. */
+export async function inviteToGroupCall(userId: string, payload: { callId: string; memberIds: string[] }): Promise<GroupCallSession> {
+  const call = requireJoined(userId, payload.callId);
+  let invited = await invitable(userId, call, payload.memberIds);
+  if (call.groupId) {
+    const members = new Set(await memberIdsOf(call.groupId));
+    invited = invited.filter((id) => members.has(id));
+  }
+  if (invited.length === 0) throw badRequest('VALIDATION_ERROR', 'Pick at least one person to add.');
+  if (call.joined.size + call.ringing.size + invited.length > GROUP_CALL_MAX) {
+    throw badRequest('CALL_FULL', `A group call can have up to ${GROUP_CALL_MAX} people.`);
+  }
+  for (const id of invited) {
+    call.ringing.add(id);
+    call.allowed.add(id);
+  }
+  // Each invite rings for the full time; the latest one decides when ringing stops.
+  clearTimeout(inviteTimers.get(call.callId));
+  inviteTimers.set(
+    call.callId,
+    setTimeout(() => {
+      inviteTimers.delete(call.callId);
+      if (live.get(call.callId) !== call) return;
+      stopRinging(call, [...call.ringing]);
+      if (call.joined.size <= 1) end(call);
+      else void broadcastState(call, call.groupId);
+    }, RING_TIMEOUT_MS),
+  );
+  const session = await sessionOf(call);
+  ring(call, session, invited);
+  await broadcastState(call, call.groupId);
   return session;
 }
 
@@ -132,8 +239,7 @@ export async function startGroupCall(
 export async function joinGroupCall(userId: string, callId: string): Promise<GroupCallSession> {
   const call = live.get(callId);
   if (!call) throw notFound('CALL_NOT_FOUND', 'This call has ended.');
-  const members = await memberIdsOf(call.groupId);
-  if (!members.includes(userId)) throw forbidden('You are not in this group.');
+  if (!(await allowedIn(call)).includes(userId)) throw forbidden('You are not in this call.');
   clearTimeout(graceTimers.get(userId));
   graceTimers.delete(userId);
   if (!call.joined.has(userId)) {
@@ -188,7 +294,7 @@ export function relayGroupMedia(userId: string, callId: string, muted: boolean, 
 
 export async function currentGroupCall(userId: string, chatId: string): Promise<GroupCallSession | null> {
   const groupId = chatId.startsWith('g') ? chatId.slice(1) : chatId;
-  if (!(await memberIdsOf(groupId)).includes(userId)) throw forbidden('You are not in this group.');
+  if (!groupId || !(await memberIdsOf(groupId)).includes(userId)) throw forbidden('You are not in this group.');
   const call = callOfGroup(groupId);
   return call ? sessionOf(call) : null;
 }
