@@ -1,0 +1,31 @@
+# Typecheck and API tests on every push and pull request. They run against a throwaway in-memory MongoDB
+# with test-only settings (test/env.ts), so no secrets and no real database are needed here.
+#
+# To stop a failing push from going live, turn on Render → this service → Settings → Auto-Deploy →
+# "After CI checks pass": Render then waits for this workflow before deploying main.
+name: Server tests
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -p tsconfig.test.json
+      - run: npm test

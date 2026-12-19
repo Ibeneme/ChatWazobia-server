@@ -4,7 +4,7 @@ import { isSupportedLanguage } from '../config/languages';
 import { authenticate, userIdOf } from '../middleware/auth';
 import { aiLimiter } from '../middleware/rateLimit';
 import { parseBody, parseParams, parseQuery } from '../middleware/validate';
-import { checkHiddenPhrase, setHiddenPhrase } from '../services/hiddenPhrase';
+import { checkHiddenPhrase, probeHiddenPhrase, resetHiddenPhrase, setHiddenPhrase } from '../services/hiddenPhrase';
 import { clearChatForMe, hideChatForMe, listHiddenConversations, unhideChatForMe, getMessages, getSharedMessages, muteChat, listConversations, openDirectConversation, speakMessage, translateMessage } from '../services/chat';
 import { toUserDto } from '../models/User';
 import { asyncHandler, sendSuccess } from '../utils/response';
@@ -34,7 +34,13 @@ router.put(
 router.post(
   '/chats/hidden',
   asyncHandler(async (req, res) => {
-    const { phrase } = parseBody(req, z.object({ phrase: z.string().max(200).optional() }));
+    const { phrase, probe } = parseBody(req, z.object({ phrase: z.string().max(200).optional(), probe: z.boolean().optional() }));
+    // From the chat search: a wrong phrase is just a search, so it answers with nothing instead of an error.
+    if (probe) {
+      const right = phrase ? await probeHiddenPhrase(userIdOf(req), phrase) : false;
+      sendSuccess(res, 'Hidden chats', { conversations: right ? await listHiddenConversations(userIdOf(req)) : [] });
+      return;
+    }
     await checkHiddenPhrase(userIdOf(req), phrase);
     sendSuccess(res, 'Hidden chats', { conversations: await listHiddenConversations(userIdOf(req)) });
   }),
@@ -47,6 +53,15 @@ router.put(
     const body = parseBody(req, z.object({ phrase: z.string().max(200).nullable(), current: z.string().max(200).optional() }));
     const user = await setHiddenPhrase(userIdOf(req), body.phrase, body.current);
     sendSuccess(res, body.phrase ? 'Secret phrase set' : 'Secret phrase removed', { user: toUserDto(user) });
+  }),
+);
+
+/** Forgot the phrase: removes it and clears every hidden chat for me. */
+router.post(
+  '/hidden-phrase/reset',
+  asyncHandler(async (req, res) => {
+    const user = await resetHiddenPhrase(userIdOf(req));
+    sendSuccess(res, 'Secret phrase reset', { user: toUserDto(user) });
   }),
 );
 
