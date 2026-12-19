@@ -4,7 +4,8 @@ import { isSupportedLanguage } from '../config/languages';
 import { authenticate, userIdOf } from '../middleware/auth';
 import { aiLimiter } from '../middleware/rateLimit';
 import { parseBody, parseParams, parseQuery } from '../middleware/validate';
-import { clearChatForMe, getMessages, getSharedMessages, muteChat, listConversations, openDirectConversation, speakMessage, translateMessage } from '../services/chat';
+import { checkHiddenPhrase, setHiddenPhrase } from '../services/hiddenPhrase';
+import { clearChatForMe, hideChatForMe, listHiddenConversations, unhideChatForMe, getMessages, getSharedMessages, muteChat, listConversations, openDirectConversation, speakMessage, translateMessage } from '../services/chat';
 import { toUserDto } from '../models/User';
 import { asyncHandler, sendSuccess } from '../utils/response';
 
@@ -26,6 +27,46 @@ router.put(
     const latest = Date.now() + 366 * 24 * 60 * 60 * 1000;
     const user = await muteChat(userIdOf(req), messagesArrayID, until && until.getTime() > latest ? new Date(latest) : until);
     sendSuccess(res, until ? 'Chat muted' : 'Chat unmuted', { user: toUserDto(user) });
+  }),
+);
+
+/** My hidden chats; needs the secret phrase when one is set. */
+router.post(
+  '/chats/hidden',
+  asyncHandler(async (req, res) => {
+    const { phrase } = parseBody(req, z.object({ phrase: z.string().max(200).optional() }));
+    await checkHiddenPhrase(userIdOf(req), phrase);
+    sendSuccess(res, 'Hidden chats', { conversations: await listHiddenConversations(userIdOf(req)) });
+  }),
+);
+
+/** Sets, changes or removes the secret phrase for hidden chats. */
+router.put(
+  '/hidden-phrase',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(req, z.object({ phrase: z.string().max(200).nullable(), current: z.string().max(200).optional() }));
+    const user = await setHiddenPhrase(userIdOf(req), body.phrase, body.current);
+    sendSuccess(res, body.phrase ? 'Secret phrase set' : 'Secret phrase removed', { user: toUserDto(user) });
+  }),
+);
+
+/** Puts a hidden chat back in my list. */
+router.delete(
+  '/chats/:messagesArrayID/hide',
+  asyncHandler(async (req, res) => {
+    const { messagesArrayID } = parseParams(req, chatParams);
+    const user = await unhideChatForMe(userIdOf(req), messagesArrayID);
+    sendSuccess(res, 'Chat back in the list', { user: toUserDto(user) });
+  }),
+);
+
+/** Takes a chat off my list; its messages stay. */
+router.put(
+  '/chats/:messagesArrayID/hide',
+  asyncHandler(async (req, res) => {
+    const { messagesArrayID } = parseParams(req, chatParams);
+    const user = await hideChatForMe(userIdOf(req), messagesArrayID);
+    sendSuccess(res, 'Chat hidden', { user: toUserDto(user) });
   }),
 );
 

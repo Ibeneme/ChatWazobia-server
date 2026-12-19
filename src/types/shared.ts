@@ -40,6 +40,9 @@ export type ErrorCode =
   | 'CANNOT_FORWARD'
   | 'RECALL_EXPIRED'
   | 'ACCOUNT_DELETED'
+  | 'PHRASE_REQUIRED'
+  | 'PHRASE_INCORRECT'
+  | 'PHRASE_LOCKED'
   | 'UPLOAD_TOO_LARGE'
   | 'AI_UNAVAILABLE'
   | 'AI_FAILED'
@@ -114,6 +117,9 @@ export interface User {
   pinnedCallPeers: string[];
   /** People starred in the call log. */
   favouriteCallPeers: string[];
+  /** Hidden chats open only with my secret phrase. */
+  hasHiddenPhrase: boolean;
+  hiddenChatCount: number;
   /** Chats with message notifications off: chat id → ISO time the mute ends. */
   mutedChats: Record<string, string>;
   lastSeen: string | null;

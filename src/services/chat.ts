@@ -91,12 +91,21 @@ async function clearedAt(userId: string, messagesArrayID: string): Promise<Date 
   return cleared ? new Date(cleared) : null;
 }
 
-async function buildConversation(messagesArrayID: string, userId: string): Promise<Conversation | null> {
+async function hiddenAt(userId: string, messagesArrayID: string): Promise<Date | null> {
+  const user = await UserModel.findById(userId).select('hiddenChats').lean();
+  const hidden = (user?.hiddenChats as Record<string, Date> | undefined)?.[messagesArrayID];
+  return hidden ? new Date(hidden) : null;
+}
+
+async function buildConversation(messagesArrayID: string, userId: string, wantHidden = false): Promise<Conversation | null> {
   const conversation = await ConversationModel.findOne({ messagesArrayID });
   if (!conversation) return null;
   // Deleted for me and nothing new since: it stays out of my list.
   const cleared = await clearedAt(userId, messagesArrayID);
   if (cleared && conversation.lastMessageAt <= cleared) return null;
+  // Hidden chats live only in the hidden list, new messages and all, until unhidden.
+  const hidden = await hiddenAt(userId, messagesArrayID);
+  if (Boolean(hidden) !== wantHidden) return null;
   const groupId = groupIdOfChat(messagesArrayID);
   if (groupId) {
     const [group, last] = await Promise.all([
@@ -138,6 +147,27 @@ export async function notifyConversation(messagesArrayID: string, userIds: reado
       if (conversation) emitToUser(userId, 'conversationUpdated', conversation);
     }),
   );
+}
+
+/** My hidden chats, newest first (the phrase is checked by the caller). */
+export async function listHiddenConversations(userId: string): Promise<Conversation[]> {
+  const user = await UserModel.findById(userId).select('hiddenChats').lean();
+  const ids = Object.keys((user?.hiddenChats as Record<string, Date> | undefined) ?? {});
+  if (ids.length === 0) return [];
+  const conversations = await ConversationModel.find({ messagesArrayID: { $in: ids }, participants: userId }).sort({ lastMessageAt: -1 });
+  const built = await Promise.all(conversations.map((c) => buildConversation(c.messagesArrayID, userId, true)));
+  return built.filter((conversation): conversation is Conversation => conversation !== null);
+}
+
+/** Puts a hidden chat back in my list. */
+export async function unhideChatForMe(userId: string, chatId: string): Promise<UserDoc> {
+  const { messagesArrayID } = await resolveConversation(chatId, userId);
+  const user = await UserModel.findById(userId);
+  if (!user) throw notFound('USER_NOT_FOUND', 'Account not found.');
+  user.hiddenChats.delete(messagesArrayID);
+  await user.save();
+  void notifyConversation(messagesArrayID, [userId]);
+  return user;
 }
 
 export async function listConversations(userId: string): Promise<Conversation[]> {
@@ -363,9 +393,14 @@ const participantsOf = (message: MessageDoc): string[] => [...new Set([message.s
 /** Tells the recipient about a message when the app is not open on their screen. */
 async function pushNewMessage(senderId: string, recipientId: string, message: MessageDoc, groupName?: string): Promise<void> {
   // Muted chats stay quiet until the mute runs out.
-  const recipient = await UserModel.findById(recipientId).select('mutedChats').lean();
+  const recipient = await UserModel.findById(recipientId).select('mutedChats hiddenChats').lean();
   const muted = (recipient?.mutedChats as Record<string, Date> | undefined)?.[message.messagesArrayID];
   if (muted && new Date(muted).getTime() > Date.now()) return;
+  // A hidden chat gives nothing away: no name, no words.
+  if ((recipient?.hiddenChats as Record<string, Date> | undefined)?.[message.messagesArrayID]) {
+    await pushToUser(recipientId, (language) => ({ title: 'ChatWazobia', body: pushText(language, 'newMessage'), data: { kind: 'announcement', route: '/chats/hidden' }, channelId: 'messages' }));
+    return;
+  }
   const sender = await UserModel.findById(senderId).select('username phoneNumber');
   const name = sender?.username || sender?.phoneNumber || 'ChatWazobia';
   await pushToUser(recipientId, (language) => ({
@@ -881,6 +916,18 @@ export async function muteChat(userId: string, chatId: string, until: Date | nul
 }
 
 /** Deletes a chat for me only: it leaves my list and its messages so far are hidden from me. */
+/** Takes a chat off my list but keeps every message; a new message or opening it brings it back. */
+export async function hideChatForMe(userId: string, chatId: string): Promise<UserDoc> {
+  const { messagesArrayID } = await resolveConversation(chatId, userId);
+  const user = await UserModel.findById(userId);
+  if (!user) throw notFound('USER_NOT_FOUND', 'Account not found.');
+  user.hiddenChats.set(messagesArrayID, new Date());
+  user.pinnedChats = user.pinnedChats.filter((id) => id !== messagesArrayID);
+  await user.save();
+  await ConversationModel.updateOne({ messagesArrayID }, { $set: { [`unread.${userId}`]: 0 } });
+  return user;
+}
+
 export async function clearChatForMe(userId: string, chatId: string): Promise<UserDoc> {
   const { messagesArrayID } = await resolveConversation(chatId, userId);
   const user = await UserModel.findById(userId);

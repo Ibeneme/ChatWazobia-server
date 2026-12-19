@@ -23,11 +23,12 @@ export async function removeAllPushTokens(userId: string): Promise<void> {
   await PushTokenModel.deleteMany({ userId });
 }
 
-type Strings = Record<'voiceNote' | 'photo' | 'video' | 'viewOnce' | 'incomingAudio' | 'incomingVideo' | 'missedCall' | 'scheduledSoon' | 'scheduledNow' | 'warning' | 'answer' | 'decline' | 'callsChannel', string>;
+type Strings = Record<'voiceNote' | 'photo' | 'video' | 'viewOnce' | 'incomingAudio' | 'incomingVideo' | 'missedCall' | 'scheduledSoon' | 'scheduledNow' | 'warning' | 'answer' | 'decline' | 'callsChannel' | 'newMessage', string>;
 
 /** Notification text in each app language; {name} is the other person. */
 const STRINGS: Record<AppLanguage, Strings> = {
   en: {
+    newMessage: 'New message',
     video: 'Video',
     viewOnce: 'View once',
     voiceNote: 'Voice note',
@@ -43,6 +44,7 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Calls',
   },
   fr: {
+    newMessage: 'Nouveau message',
     video: 'Vidéo',
     viewOnce: 'Vue unique',
     voiceNote: 'Message vocal',
@@ -58,6 +60,7 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Appels',
   },
   es: {
+    newMessage: 'Nuevo mensaje',
     video: 'Vídeo',
     viewOnce: 'Ver una vez',
     voiceNote: 'Nota de voz',
@@ -73,6 +76,7 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Llamadas',
   },
   de: {
+    newMessage: 'Neue Nachricht',
     video: 'Video',
     viewOnce: 'Einmal ansehen',
     voiceNote: 'Sprachnachricht',
@@ -88,6 +92,7 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Anrufe',
   },
   yo: {
+    newMessage: 'Ìfiránṣẹ́ tuntun',
     video: 'Fídíò',
     viewOnce: 'Wò lẹ́ẹ̀kan',
     voiceNote: 'Ohùn tí a gbà sílẹ̀',
@@ -103,6 +108,7 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Àwọn ìpè',
   },
   ig: {
+    newMessage: 'Ozi ọhụrụ',
     video: 'Vidiyo',
     viewOnce: 'Lee otu ugboro',
     voiceNote: 'Ozi olu',
@@ -118,6 +124,7 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Oku',
   },
   ha: {
+    newMessage: 'Sabon saƙo',
     video: 'Bidiyo',
     viewOnce: 'Kalli sau ɗaya',
     voiceNote: 'Saƙon murya',
@@ -133,6 +140,7 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Kira',
   },
   pcm: {
+    newMessage: 'New message',
     video: 'Video',
     viewOnce: 'See am once',
     voiceNote: 'Voice note',

@@ -36,6 +36,13 @@ export interface IUser {
   mutedChats: Map<string, Date>;
   /** Chats I deleted for myself: messages up to this moment stay hidden for me. */
   clearedChats: Map<string, Date>;
+  /** Chats I took off my list without deleting them; a newer message brings one back. */
+  hiddenChats: Map<string, Date>;
+  hasHiddenPhrase?: boolean;
+  /** scrypt hash (salt:hash) of the phrase that opens hidden chats; never sent to apps. */
+  hiddenPhrase?: string | null;
+  hiddenPhraseFailures?: number;
+  hiddenPhraseLockedUntil?: Date | null;
   lastSeen?: Date | null;
   /** Set when the account was deleted: what's left is a name, so others' chats still make sense. */
   deletedAt?: Date | null;
@@ -71,6 +78,11 @@ const userSchema = new Schema<IUser>(
     favouriteCallPeers: { type: [String], default: [] },
     mutedChats: { type: Map, of: Date, default: {} },
     clearedChats: { type: Map, of: Date, default: {} },
+    hiddenChats: { type: Map, of: Date, default: {} },
+    hiddenPhrase: { type: String, default: null, select: false },
+    hiddenPhraseFailures: { type: Number, default: 0 },
+    hiddenPhraseLockedUntil: { type: Date, default: null },
+    hasHiddenPhrase: { type: Boolean, default: false },
     lastSeen: { type: Date, default: null },
   },
   { timestamps: true },
@@ -110,6 +122,8 @@ export function toUserDto(user: UserDoc | (IUser & { _id: unknown })): UserDto {
     pinnedChats: user.pinnedChats ?? [],
     favouriteChats: user.favouriteChats ?? [],
     pinnedCallPeers: user.pinnedCallPeers ?? [],
+    hasHiddenPhrase: Boolean(user.hasHiddenPhrase),
+    hiddenChatCount: user.hiddenChats ? (user.hiddenChats instanceof Map ? user.hiddenChats.size : Object.keys(user.hiddenChats).length) : 0,
     favouriteCallPeers: user.favouriteCallPeers ?? [],
     mutedChats: mutedUntil(user.mutedChats),
     lastSeen: user.lastSeen ? user.lastSeen.toISOString() : null,
