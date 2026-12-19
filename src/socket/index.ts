@@ -50,7 +50,10 @@ const schemas = {
     gameInvite: z.object({ game: z.literal('ayo'), code: z.string().regex(/^[A-Za-z0-9]{4,8}$/) }).optional(),
     shareProfile: z.boolean().optional(),
     forward: z.object({ messagesArrayID: groupId, messageId }).optional(),
-    shareContact: z.object({ name: z.string().trim().min(1).max(120), phoneNumber: z.string().trim().min(3).max(40) }).optional(),
+    shareContact: z
+      .object({ name: z.string().trim().min(1).max(120), phoneNumber: z.string().trim().max(40).default(''), userId: id.optional() })
+      .refine((card) => card.userId || card.phoneNumber.length >= 3)
+      .optional(),
   }),
   editMessage: z.object({ messageId, message: z.string().trim().min(1).max(5000) }),
   messageRef: z.object({ messageId }),

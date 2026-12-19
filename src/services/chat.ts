@@ -500,11 +500,15 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
   let contactCard: MessageDoc['contactCard'] = null;
   if (payload.shareContact && !source) {
     const me = await UserModel.findById(userId).select('phoneNumber');
-    const normalized = normalizePhone(payload.shareContact.phoneNumber, me ? regionOf(me.phoneNumber) : undefined);
-    const found = normalized ? await UserModel.findOne({ phoneNumber: { $in: legacyForms(normalized) } }).select('profilePictureUrl') : null;
+    const shared = payload.shareContact;
+    // Someone I chat with is shared by account; a phone contact by number.
+    const byId = shared.userId ? await UserModel.findById(shared.userId).select('phoneNumber profilePictureUrl') : null;
+    const normalized = byId ? byId.phoneNumber : normalizePhone(shared.phoneNumber ?? '', me ? regionOf(me.phoneNumber) : undefined);
+    const found = byId ?? (normalized ? await UserModel.findOne({ phoneNumber: { $in: legacyForms(normalized) } }).select('profilePictureUrl') : null);
+    if (!normalized && !shared.phoneNumber) throw notFound('USER_NOT_FOUND', 'That person could not be found.');
     contactCard = {
-      name: payload.shareContact.name,
-      phoneNumber: normalized ?? payload.shareContact.phoneNumber,
+      name: shared.name,
+      phoneNumber: normalized ?? shared.phoneNumber ?? '',
       userId: found ? String(found._id) : null,
       profilePictureUrl: found?.profilePictureUrl ?? null,
     };

@@ -430,7 +430,7 @@ export interface SendMessagePayload {
   /** Sends a copy of a message from a chat I'm in; type, text and media come from it. */
   forward?: { messagesArrayID: string; messageId: string };
   /** Share someone from my phone contacts as a card. */
-  shareContact?: { name: string; phoneNumber: string };
+  shareContact?: { name: string; phoneNumber: string; userId?: string };
 }
 
 // ───────────────────────── Credits ─────────────────────────
