@@ -679,10 +679,10 @@ async function updateStatus(
   const at = new Date();
   const pending = await MessageModel.find(filter).select('messageId messagesArrayID senderId');
   if (pending.length === 0) return;
-  await MessageModel.updateMany(
-    { _id: { $in: pending.map((message) => message._id) } },
-    status === 'read' ? { status, readAt: at, deliveredAt: at } : { status, deliveredAt: at },
-  );
+  const ids = pending.map((message) => message._id);
+  await MessageModel.updateMany({ _id: { $in: ids } }, status === 'read' ? { status, readAt: at } : { status, deliveredAt: at });
+  // Read straight away: it was delivered at the same moment. Otherwise keep the earlier delivery time.
+  if (status === 'read') await MessageModel.updateMany({ _id: { $in: ids }, deliveredAt: null }, { deliveredAt: at });
   const grouped = new Map<string, { senderId: string; payload: MessageStatusPayload }>();
   for (const message of pending) {
     const key = `${message.senderId}:${message.messagesArrayID}`;

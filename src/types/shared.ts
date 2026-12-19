@@ -217,6 +217,9 @@ export interface Message {
   viewOnce: boolean;
   /** Receivers who have opened a view-once message. */
   openedBy: string[];
+  /** When it reached the other side, and when it was read (null until then). */
+  deliveredAt: string | null;
+  readAt: string | null;
   createdAt: string;
   updatedAt: string;
   /** createdAt in epoch milliseconds. */

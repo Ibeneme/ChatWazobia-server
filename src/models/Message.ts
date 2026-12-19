@@ -154,6 +154,8 @@ export function toMessageDto(message: MessageDoc | (IMessage & { _id: unknown })
     senderId: message.senderId,
     receiverId: message.receiverId ?? [],
     status,
+    deliveredAt: message.deliveredAt ? new Date(message.deliveredAt).toISOString() : null,
+    readAt: message.readAt ? new Date(message.readAt).toISOString() : null,
     reactions: deleted ? [] : (message.reactions ?? []).map(({ reactorId, reaction }) => ({ reactorId, reaction })),
     repliedMessageId: message.repliedMessageId || null,
     repliedMessage: message.repliedMessage || null,
