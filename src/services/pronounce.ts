@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 
 import { SpeechClipModel } from '../models/SpeechClip';
-import { synthesizeSpeech, transcribeAudio } from './openai';
+import { synthesizeSpeech, transcribeAudio, type SabiPersona } from './openai';
 import { saveFile } from './storage';
 
 /** Languages the word games teach. */
@@ -62,6 +62,17 @@ export async function checkPronunciation(
   const { text } = await transcribeAudio(audio.buffer, audio.fileName, audio.mimeType, TRANSCRIBE_HINTS.has(language) ? language : undefined);
   const score = Math.round(scoreSpoken(text, accepted) * 100) / 100;
   return { heard: text, score, passed: score >= PASS_SCORE };
+}
+
+/** A Sabi reply read aloud in that Sabi's voice, made once and then served from storage. */
+export async function sabiSpeech(persona: SabiPersona, text: string): Promise<string> {
+  const key = crypto.createHash('sha1').update(`sabi:${persona}\n${text}`).digest('hex');
+  const cached = await SpeechClipModel.findOne({ key }).lean();
+  if (cached) return cached.url;
+  const audio = await synthesizeSpeech(text, persona);
+  const stored = await saveFile(`assistant/speech/${key}.mp3`, audio, 'audio/mpeg');
+  await SpeechClipModel.updateOne({ key }, { $setOnInsert: { key, url: stored.url } }, { upsert: true });
+  return stored.url;
 }
 
 /** Spoken audio for a game word, made once and then served from storage. */

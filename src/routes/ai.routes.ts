@@ -34,6 +34,7 @@ import { AppError, badRequest, notFound } from '../utils/errors';
 import { logger } from '../utils/logger';
 import { spendCredits, withCredits } from '../services/credits';
 import { asyncHandler, sendSuccess } from '../utils/response';
+import { sabiSpeech } from '../services/pronounce';
 
 const router = Router();
 router.use(authenticate);
@@ -200,6 +201,7 @@ router.post(
         message: z.string().trim().max(4000).default(''),
         attachments: z.array(z.string().min(1).max(300)).max(MAX_ATTACHMENTS).default([]),
         replyLanguage: z.string().refine(isSupportedLanguage, 'Unsupported language').nullish(),
+        persona: z.enum(['aunty', 'uncle']).default('aunty'),
       }),
     );
     if (!body.message && body.attachments.length === 0) {
@@ -271,8 +273,9 @@ router.post(
     const latestText = [body.message || '(The user sent only the attachments below, with no message.)', ...notes].join('\n');
     const reply = await assistantReply([...history, { role: 'user', text: latestText, images }], {
       userName: user.username ?? '',
-      defaultLanguage: user.translationLanguage ?? 'en',
+      defaultLanguage: user.translationLanguage ?? 'pcm',
       replyLanguage: body.replyLanguage ?? null,
+      persona: body.persona,
     });
 
     // Saved only once the reply exists, so a failed request leaves no dangling question.
@@ -295,6 +298,15 @@ router.post(
       messages: [toAssistantDto(question), toAssistantDto(answer)],
       thread: toThreadDto(thread),
     });
+  }),
+);
+
+router.post(
+  '/assistant/speech',
+  aiLimiter,
+  asyncHandler(async (req, res) => {
+    const body = parseBody(req, z.object({ text: z.string().trim().min(1).max(4000), persona: z.enum(['aunty', 'uncle']) }));
+    sendSuccess(res, 'Audio ready', { url: await sabiSpeech(body.persona, body.text) });
   }),
 );
 

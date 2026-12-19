@@ -77,11 +77,31 @@ export async function transcribeAudio(
   }
 }
 
-export async function synthesizeSpeech(text: string): Promise<Buffer> {
+export type SabiPersona = 'aunty' | 'uncle';
+
+/** Aunty Sabi speaks as a Nigerian woman, Uncle Sabi as a Nigerian man. */
+const SABI_VOICES: Record<SabiPersona, { voice: string; instructions: string }> = {
+  aunty: {
+    voice: 'coral',
+    instructions:
+      'Speak as a warm, lively Nigerian woman in her forties with a natural Nigerian accent. When the text is Nigerian Pidgin, say it the way a Lagos aunty would, with natural Pidgin rhythm and intonation.',
+  },
+  uncle: {
+    voice: 'onyx',
+    instructions:
+      'Speak as a calm, friendly Nigerian man in his fifties with a deep voice and a natural Nigerian accent. When the text is Nigerian Pidgin, say it the way a Lagos uncle would, with natural Pidgin rhythm and intonation.',
+  },
+};
+
+export async function synthesizeSpeech(text: string, persona?: SabiPersona): Promise<Buffer> {
   try {
+    const sabi = persona ? SABI_VOICES[persona] : null;
+    // Only the gpt-4o speech models take speaking instructions.
+    const instructions = sabi && env.OPENAI_TTS_MODEL.startsWith('gpt-4o') ? sabi.instructions : undefined;
     const response = await getClient().audio.speech.create({
       model: env.OPENAI_TTS_MODEL,
-      voice: env.OPENAI_TTS_VOICE,
+      voice: sabi?.voice ?? env.OPENAI_TTS_VOICE,
+      ...(instructions ? { instructions } : {}),
       input: text.slice(0, 4000),
       response_format: 'mp3',
     });
@@ -104,16 +124,22 @@ export interface AssistantContext {
   defaultLanguage: string;
   /** A reply language the user picked on Aunty Sabi's screen, or null for automatic. */
   replyLanguage: string | null;
+  /** Which Sabi is answering. */
+  persona: SabiPersona;
 }
 
-function assistantInstructions({ userName, defaultLanguage, replyLanguage }: AssistantContext): string {
+function assistantInstructions({ userName, replyLanguage, persona }: AssistantContext): string {
   const today = new Date().toISOString().slice(0, 10);
   const languageRule = replyLanguage
     ? `2. Otherwise reply in ${languageName(replyLanguage)}, the language the user chose for you.`
-    : `2. Otherwise reply in the language the user's latest message is written in (this includes Nigerian Pidgin, Yoruba, Igbo, Hausa and mixed languages). If the message has no words or its language is unclear, reply in ${languageName(defaultLanguage)}.`;
+    : "2. Otherwise reply in Nigerian Pidgin by default. Use another language only when the user's latest message is clearly written in Yoruba, Igbo, Hausa, French, Spanish or German; then reply in that language.";
   return [
-    'You are Aunty Sabi, the assistant inside Chat WaZoBia AI, a chat app that translates, transcribes and interprets across languages.',
-    'You are brilliant, warm and witty, with a touch of Nigerian aunty charm, but you always get to the point.',
+    persona === 'uncle'
+      ? 'You are Uncle Sabi, the assistant inside Chat WaZoBia AI, a chat app that translates, transcribes and interprets across languages.'
+      : 'You are Aunty Sabi, the assistant inside Chat WaZoBia AI, a chat app that translates, transcribes and interprets across languages.',
+    persona === 'uncle'
+      ? 'You are brilliant, calm and wise, with the easy humour of a Nigerian uncle, but you always get to the point.'
+      : 'You are brilliant, warm and witty, with a touch of Nigerian aunty charm, but you always get to the point.',
     `The user is called ${userName || 'friend'}. Today is ${today}.`,
     '',
     'Answer anything the user asks, on any subject: general knowledge, science, maths (show the working), history, writing and editing, coding, business, school work, travel, cooking, relationships, health, law and money.',
