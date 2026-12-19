@@ -259,9 +259,13 @@ export function initializeSocket(server: HttpServer): IoServer {
     handle('ayo:leave', schemas.ayoRef, (payload) => ayo.leave(userId, payload.matchId));
     handle('ayo:current', schemas.empty, () => ayo.current(userId));
 
-    // TapConnect: people on the same network (same public address) count as nearby.
-    const forwarded = socket.handshake.headers['x-forwarded-for'];
-    const area = (env.isProduction && typeof forwarded === 'string' ? (forwarded.split(',')[0] ?? '') : socket.handshake.address).trim();
+    // TapConnect: people on the same network (same public address) count as nearby. Render sits
+    // behind Cloudflare, which sets cf-connecting-ip itself (a client cannot fake it).
+    const header = (name: string) => {
+      const value = socket.handshake.headers[name];
+      return typeof value === 'string' ? value.split(',')[0]?.trim() : undefined;
+    };
+    const area = header('cf-connecting-ip') ?? (env.isProduction ? header('x-forwarded-for') : undefined) ?? socket.handshake.address;
     handle('tap:open', schemas.tapOpen, (payload) => tap.openTap(userId, socket.id, area, payload.fields));
     handle('tap:close', schemas.empty, () => tap.closeTap(userId));
     handle('tap:request', schemas.tapRequest, (payload) => tap.requestTap(userId, payload.to, payload.fields));
