@@ -92,7 +92,7 @@ adminRouter.put(
 const requireAdmin: import('express').RequestHandler = (req, _res, next) => {
   const token = (req.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   try {
-    const claims = jwt.verify(token, adminSecret()) as { role?: string };
+    const claims = jwt.verify(token, adminSecret(), { algorithms: ['HS256'] }) as { role?: string };
     if (claims.role !== 'admin') throw new Error('not admin');
     next();
   } catch {

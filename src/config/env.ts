@@ -113,6 +113,7 @@ if (isProduction) {
   if (raw.USE_MEMORY_DB) fatal.push('USE_MEMORY_DB cannot be used in production');
   if (raw.SMS_PROVIDER === 'console') fatal.push('SMS_PROVIDER must be twilio or termii in production');
   if (raw.OTP_DEV_EXPOSE) fatal.push('OTP_DEV_EXPOSE cannot be enabled in production');
+  if (raw.OTP_NO_LIMITS) fatal.push('OTP_NO_LIMITS cannot be enabled in production');
   if (raw.CORS_ORIGINS === '*') fatal.push('CORS_ORIGINS must list explicit origins in production');
   if (!storageConfigured) fatal.push('B2_* storage variables are required in production');
 }

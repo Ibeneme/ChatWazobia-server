@@ -305,8 +305,11 @@ router.post(
   '/assistant/speech',
   aiLimiter,
   asyncHandler(async (req, res) => {
-    const body = parseBody(req, z.object({ text: z.string().trim().min(1).max(4000), persona: z.enum(['aunty', 'uncle']) }));
-    sendSuccess(res, 'Audio ready', { url: await sabiSpeech(body.persona, body.text) });
+    const body = parseBody(req, z.object({ messageId: objectId, persona: z.enum(['aunty', 'uncle']) }));
+    // Only the user's own Sabi replies are read aloud, so this cannot be used for free speech of any text.
+    const reply = await AssistantMessageModel.findOne({ _id: body.messageId, userId: userIdOf(req), role: 'assistant' }).lean();
+    if (!reply?.content) throw notFound('MESSAGE_NOT_FOUND', 'Message not found.');
+    sendSuccess(res, 'Audio ready', { url: await sabiSpeech(body.persona, reply.content) });
   }),
 );
 
