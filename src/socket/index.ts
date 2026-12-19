@@ -10,6 +10,7 @@ import * as ayo from '../services/ayo';
 import * as calls from '../services/calls';
 import * as chat from '../services/chat';
 import * as groupCalls from '../services/groupCalls';
+import * as tap from '../services/tapconnect';
 import { addSocket, isOnline, removeSocket, setForeground } from '../services/presence';
 import { verifyAccessToken } from '../services/token';
 import type { Ack, AckFn, ClientToServerEvents, ErrorCode, PresencePayload, ServerToClientEvents } from '../types/shared';
@@ -25,6 +26,7 @@ const id = z.string().regex(/^[a-f0-9]{24}$/);
 const groupId = z.string().regex(/^(?:[a-f0-9]{48}|g[a-f0-9]{24})$/);
 const messageId = z.string().min(8).max(64);
 const callId = z.string().uuid();
+const tapFields = z.array(z.enum(['name', 'phone', 'photo', 'username'])).max(4).transform((list) => [...new Set(list)]);
 
 const schemas = {
   group: z.object({ groupId }),
@@ -78,6 +80,10 @@ const schemas = {
   callMedia: z.object({ callId, muted: z.boolean(), cameraOff: z.boolean() }),
   callCaptions: z.object({ callId, on: z.boolean() }),
   appState: z.object({ active: z.boolean() }),
+  tapOpen: z.object({ fields: tapFields }),
+  tapRequest: z.object({ to: id, fields: tapFields }),
+  tapRespond: z.object({ requestId: z.string().uuid(), accept: z.boolean(), fields: tapFields }),
+  tapRef: z.object({ requestId: z.string().uuid() }),
   empty: z.object({}).strict(),
   ayoJoin: z.object({ code: z.string().trim().min(4).max(8) }),
   ayoMove: z.object({ matchId: z.string().uuid(), pit: z.number().int().min(0).max(11) }),
@@ -253,9 +259,19 @@ export function initializeSocket(server: HttpServer): IoServer {
     handle('ayo:leave', schemas.ayoRef, (payload) => ayo.leave(userId, payload.matchId));
     handle('ayo:current', schemas.empty, () => ayo.current(userId));
 
+    // TapConnect: people on the same network (same public address) count as nearby.
+    const forwarded = socket.handshake.headers['x-forwarded-for'];
+    const area = (env.isProduction && typeof forwarded === 'string' ? (forwarded.split(',')[0] ?? '') : socket.handshake.address).trim();
+    handle('tap:open', schemas.tapOpen, (payload) => tap.openTap(userId, socket.id, area, payload.fields));
+    handle('tap:close', schemas.empty, () => tap.closeTap(userId));
+    handle('tap:request', schemas.tapRequest, (payload) => tap.requestTap(userId, payload.to, payload.fields));
+    handle('tap:respond', schemas.tapRespond, (payload) => tap.respondTap(userId, payload.requestId, payload.accept, payload.fields));
+    handle('tap:cancel', schemas.tapRef, async (payload) => tap.cancelRequest(userId, payload.requestId));
+
     handle('app:state', schemas.appState, (payload) => setForeground(socket.id, payload.active));
 
     socket.on('disconnect', () => {
+      void tap.socketGone(userId, socket.id).catch((error) => logger.error('TapConnect cleanup failed', error));
       if (!removeSocket(userId, socket.id)) return;
       const lastSeen = new Date();
       void (async () => {

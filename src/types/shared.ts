@@ -606,6 +606,43 @@ export interface ClientToServerEvents {
   'ayo:current': (payload: Record<string, never>, ack?: AckFn<AyoMatch | null>) => void;
   /** The app moved to the foreground (true) or the background (false); decides who gets push notifications. */
   'app:state': (payload: { active: boolean }) => void;
+  /** TapConnect: show me to people nearby and list them. */
+  'tap:open': (payload: { fields: TapField[] }, ack?: AckFn<TapPerson[]>) => void;
+  'tap:close': (payload: Record<string, never>, ack?: AckFn) => void;
+  /** Ask someone nearby to exchange details; they must accept first. */
+  'tap:request': (payload: { to: string; fields: TapField[] }, ack?: AckFn<{ requestId: string }>) => void;
+  /** Accept (sharing my chosen details back) or decline; accepting returns the sender's card. */
+  'tap:respond': (payload: { requestId: string; accept: boolean; fields: TapField[] }, ack?: AckFn<TapCard | null>) => void;
+  'tap:cancel': (payload: { requestId: string }, ack?: AckFn) => void;
+}
+
+/** A detail someone can choose to share through TapConnect. */
+export type TapField = 'name' | 'phone' | 'photo' | 'username';
+
+/** How a person with TapConnect open appears to people nearby. */
+export interface TapPerson {
+  userId: string;
+  name: string;
+  username: string | null;
+  photoUrl: string | null;
+  /** Last four digits of their phone, only when they chose to share their number. */
+  phoneTail: string | null;
+}
+
+/** The details someone shared after both people approved; only the chosen ones are set. */
+export interface TapCard {
+  userId: string;
+  fields: TapField[];
+  name?: string;
+  username?: string | null;
+  photoUrl?: string | null;
+  phoneNumber?: string;
+}
+
+export interface TapRequest {
+  requestId: string;
+  from: TapPerson;
+  fields: TapField[];
 }
 
 export interface PresencePayload {
@@ -622,6 +659,13 @@ export interface MessageStatusPayload {
 }
 
 export interface ServerToClientEvents {
+  /** TapConnect: who is nearby right now. */
+  'tap:nearby': (people: TapPerson[]) => void;
+  'tap:incoming': (request: TapRequest) => void;
+  /** The person I asked accepted (with their card) or declined, or the request timed out. */
+  'tap:result': (payload: { requestId: string; accepted: boolean; card: TapCard | null }) => void;
+  /** The sender cancelled a request I had not answered. */
+  'tap:cancelled': (payload: { requestId: string }) => void;
   contactsUpdated: (contacts: ContactEntry[]) => void;
   /** Emitted for new messages and for any later change to a message. */
   newMessage: (message: Message) => void;
