@@ -5,6 +5,7 @@ import { emitToUser } from '../socket/hub';
 import type { AccountWarning, ConversationPeer } from '../types/shared';
 import { AppError, badRequest, notFound } from '../utils/errors';
 import { resolveConversation, toPeer } from './chat';
+import { endCallsBetween } from './calls';
 import { pushText, pushToUser } from './push';
 
 /** Distinct people reporting someone within this window trigger an automatic warning. */
@@ -25,6 +26,8 @@ export async function block(userId: string, targetId: string): Promise<void> {
   if (userId === targetId) throw badRequest('VALIDATION_ERROR', 'You can’t block yourself.');
   if (!(await UserModel.exists({ _id: targetId }))) throw notFound('USER_NOT_FOUND', 'We couldn’t find that person.');
   await BlockModel.updateOne({ userId, blockedId: targetId }, { $setOnInsert: { userId, blockedId: targetId } }, { upsert: true });
+  // A call already ringing or under way between us stops too.
+  await endCallsBetween(userId, targetId);
 }
 
 export async function unblock(userId: string, targetId: string): Promise<void> {

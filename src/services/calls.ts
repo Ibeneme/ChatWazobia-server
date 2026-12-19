@@ -315,6 +315,14 @@ export function activeCallOf(userId: string): string | null {
 }
 
 /** A reconnecting callee is told about a call that is still ringing for them. */
+/** Blocking someone ends any call between the two of us that's ringing or under way. */
+export async function endCallsBetween(a: string, b: string): Promise<void> {
+  for (const call of [...live.values()]) {
+    const between = (call.callerId === a && call.calleeId === b) || (call.callerId === b && call.calleeId === a);
+    if (between) await finish(call, call.answeredAt ? 'ended' : 'rejected', 'hangup');
+  }
+}
+
 export async function resendIncoming(userId: string): Promise<void> {
   const call = liveCallOf(userId);
   if (call && call.calleeId === userId && call.status === 'ringing') {
