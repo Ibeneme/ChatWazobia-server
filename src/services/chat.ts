@@ -78,8 +78,9 @@ export function toPeer(user: UserDoc | null, fallbackId: string): ConversationPe
     name: user?.username || user?.phoneNumber || 'Unknown',
     phoneNumber: user?.phoneNumber ?? '',
     profilePictureUrl: user?.profilePictureUrl ?? null,
-    online: isOnline(fallbackId),
-    lastSeen: user?.lastSeen ? user.lastSeen.toISOString() : null,
+    online: !user?.deletedAt && isOnline(fallbackId),
+    lastSeen: user?.lastSeen && !user.deletedAt ? user.lastSeen.toISOString() : null,
+    deleted: Boolean(user?.deletedAt),
   };
 }
 
@@ -437,7 +438,11 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
     return toMessageDto(existing); // Retry of a message that already arrived.
   }
 
-  if (peerId && !(await UserModel.exists({ _id: peerId }))) throw notFound('USER_NOT_FOUND', 'Recipient not found.');
+  if (peerId) {
+    const peer = await UserModel.findById(peerId).select('deletedAt');
+    if (!peer) throw notFound('USER_NOT_FOUND', 'Recipient not found.');
+    if (peer.deletedAt) throw badRequest('ACCOUNT_DELETED', 'This account was deleted.');
+  }
   if (peerId) await assertNotBlocked(userId, peerId);
   let parent: GroupDoc | null = null;
   if (payload.alsoToParent) {

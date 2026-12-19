@@ -37,6 +37,8 @@ export interface IUser {
   /** Chats I deleted for myself: messages up to this moment stay hidden for me. */
   clearedChats: Map<string, Date>;
   lastSeen?: Date | null;
+  /** Set when the account was deleted: what's left is a name, so others' chats still make sense. */
+  deletedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,6 +56,7 @@ const userSchema = new Schema<IUser>(
     pinLockedUntil: { type: Date, default: null },
     handle: { type: String, default: undefined, lowercase: true, trim: true, index: { unique: true, sparse: true } },
     profilePictureUrl: { type: String, default: null },
+    deletedAt: { type: Date, default: null },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
     newUser: { type: Boolean, default: true },
     language: { type: String, enum: ['en', 'fr', 'es', 'de', 'yo', 'ig', 'ha', 'pcm'], default: 'en' },

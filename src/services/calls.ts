@@ -126,6 +126,7 @@ export async function initiateCall(callerId: string, payload: { callId: string; 
   if (live.has(payload.callId)) throw badRequest('VALIDATION_ERROR', 'Call id already in use.');
   const callee = await UserModel.findById(payload.calleeId);
   if (!callee) throw notFound('USER_NOT_FOUND', 'This person is not on Chat WaZoBia.');
+  if (callee.deletedAt) throw badRequest('ACCOUNT_DELETED', 'This account was deleted.');
   await assertNotBlocked(callerId, payload.calleeId);
   // Starting a call means this app is not in another one: a leftover call of mine is closed, not "busy".
   const mine = liveCallOf(callerId);

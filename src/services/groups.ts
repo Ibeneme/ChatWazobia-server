@@ -41,7 +41,7 @@ export async function groupSummary(group: GroupDoc, userId: string): Promise<Gro
 /** Existing user ids out of a list, without duplicates or the caller. */
 async function realUsers(ids: string[], except: string): Promise<string[]> {
   const unique = [...new Set(ids)].filter((id) => id !== except && /^[a-f0-9]{24}$/.test(id));
-  const found = await UserModel.find({ _id: { $in: unique } }).select('_id');
+  const found = await UserModel.find({ _id: { $in: unique }, deletedAt: null }).select('_id');
   return found.map((user) => String(user._id));
 }
 

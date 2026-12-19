@@ -39,6 +39,7 @@ export type ErrorCode =
   | 'UPLOAD_INVALID'
   | 'CANNOT_FORWARD'
   | 'RECALL_EXPIRED'
+  | 'ACCOUNT_DELETED'
   | 'UPLOAD_TOO_LARGE'
   | 'AI_UNAVAILABLE'
   | 'AI_FAILED'
@@ -259,6 +260,8 @@ export interface ConversationPeer {
   profilePictureUrl: string | null;
   online: boolean;
   lastSeen: string | null;
+  /** Their account was deleted: the chat can be read, not written to or called. */
+  deleted?: boolean;
 }
 
 export interface Conversation {

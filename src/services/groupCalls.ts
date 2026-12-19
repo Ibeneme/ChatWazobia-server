@@ -154,7 +154,7 @@ function ring(call: GroupCall, session: GroupCallSession, ids: string[]): void {
 /** Keeps only people who exist, aren't in the call yet and haven't blocked (or been blocked by) the inviter. */
 async function invitable(userId: string, call: GroupCall | null, ids: readonly string[]): Promise<string[]> {
   const wanted = [...new Set(ids)].filter((id) => id !== userId && !call?.joined.has(id) && !call?.ringing.has(id));
-  const found = await UserModel.find({ _id: { $in: wanted } }).select('_id').lean();
+  const found = await UserModel.find({ _id: { $in: wanted }, deletedAt: null }).select('_id').lean();
   const existing = new Set(found.map((user) => String(user._id)));
   const allowed: string[] = [];
   for (const id of wanted) if (existing.has(id) && !(await isBlockedBetween(userId, id))) allowed.push(id);
