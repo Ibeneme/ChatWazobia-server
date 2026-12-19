@@ -343,12 +343,20 @@ function toRecord(call: CallDoc, viewerId: string, peers: Map<string, UserDoc>):
 export async function listCalls(userId: string, filter: 'all' | 'missed'): Promise<CallRecord[]> {
   const calls: CallDoc[] =
     filter === 'missed'
-      ? await CallModel.find({ calleeId: userId, status: { $in: ['missed', 'busy'] } }).sort({ startedAt: -1 }).limit(100)
-      : await CallModel.find({ $or: [{ callerId: userId }, { calleeId: userId }] }).sort({ startedAt: -1 }).limit(100);
+      ? await CallModel.find({ calleeId: userId, status: { $in: ['missed', 'busy'] }, hiddenFor: { $ne: userId } }).sort({ startedAt: -1 }).limit(100)
+      : await CallModel.find({ $or: [{ callerId: userId }, { calleeId: userId }], hiddenFor: { $ne: userId } }).sort({ startedAt: -1 }).limit(100);
   const peerIds = [...new Set(calls.map((call) => (call.callerId === userId ? call.calleeId : call.callerId)))];
   const users: UserDoc[] = await UserModel.find({ _id: { $in: peerIds } });
   const peers = new Map(users.map((user) => [String(user._id), user] as const));
   return calls.map((call) => toRecord(call, userId, peers));
+}
+
+/** Deletes calls from my log only; the other person keeps theirs. */
+export async function hideCalls(userId: string, callIds: string[]): Promise<void> {
+  await CallModel.updateMany(
+    { $or: [{ callerId: userId }, { calleeId: userId }], callId: { $in: callIds } },
+    { $addToSet: { hiddenFor: userId } },
+  );
 }
 
 const STUN: IceServer = { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] };

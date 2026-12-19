@@ -2,7 +2,7 @@ import path from 'path';
 import { Types } from 'mongoose';
 import { ConversationModel } from '../models/Conversation';
 import { GroupModel, groupChatId, groupIdOfChat, type GroupDoc } from '../models/Group';
-import { MessageModel, toMessageDto, type MessageDoc } from '../models/Message';
+import { RECALL_WINDOW_MS, MessageModel, toMessageDto, type MessageDoc } from '../models/Message';
 import { CreditTransferModel } from '../models/CreditTransfer';
 import { ProProfileModel } from '../models/ProProfile';
 import { UploadModel } from '../models/Upload';
@@ -83,9 +83,19 @@ export function toPeer(user: UserDoc | null, fallbackId: string): ConversationPe
   };
 }
 
+/** When I deleted this chat for myself, if I did: nothing up to then is shown to me. */
+async function clearedAt(userId: string, messagesArrayID: string): Promise<Date | null> {
+  const user = await UserModel.findById(userId).select('clearedChats').lean();
+  const cleared = (user?.clearedChats as Record<string, Date> | undefined)?.[messagesArrayID];
+  return cleared ? new Date(cleared) : null;
+}
+
 async function buildConversation(messagesArrayID: string, userId: string): Promise<Conversation | null> {
   const conversation = await ConversationModel.findOne({ messagesArrayID });
   if (!conversation) return null;
+  // Deleted for me and nothing new since: it stays out of my list.
+  const cleared = await clearedAt(userId, messagesArrayID);
+  if (cleared && conversation.lastMessageAt <= cleared) return null;
   const groupId = groupIdOfChat(messagesArrayID);
   if (groupId) {
     const [group, last] = await Promise.all([
@@ -313,6 +323,8 @@ export async function getMessages(
   const { messagesArrayID } = await resolveConversation(groupId, userId);
   const filter: Record<string, unknown> = { messagesArrayID };
   if (options.before) filter.createdAt = { $lt: options.before };
+  const cleared = await clearedAt(userId, messagesArrayID);
+  if (cleared) filter.createdAt = { ...(filter.createdAt as object | undefined), $gt: cleared };
   const messages = await MessageModel.find(filter).sort({ createdAt: -1 }).limit(options.limit);
   return messages.reverse().map(toMessageDto);
 }
@@ -349,6 +361,10 @@ const participantsOf = (message: MessageDoc): string[] => [...new Set([message.s
 
 /** Tells the recipient about a message when the app is not open on their screen. */
 async function pushNewMessage(senderId: string, recipientId: string, message: MessageDoc, groupName?: string): Promise<void> {
+  // Muted chats stay quiet until the mute runs out.
+  const recipient = await UserModel.findById(recipientId).select('mutedChats').lean();
+  const muted = (recipient?.mutedChats as Record<string, Date> | undefined)?.[message.messagesArrayID];
+  if (muted && new Date(muted).getTime() > Date.now()) return;
   const sender = await UserModel.findById(senderId).select('username phoneNumber');
   const name = sender?.username || sender?.phoneNumber || 'ChatWazobia';
   await pushToUser(recipientId, (language) => ({
@@ -401,8 +417,19 @@ interface ServerParts {
 export async function sendMessage(userId: string, payload: SendMessagePayload, server: ServerParts = {}): Promise<Message> {
   const chat = await resolveConversation(payload.groupId, userId);
   const { messagesArrayID, peerId, recipients, group } = chat;
-  const type = payload.type ?? 'text';
-  const text = (payload.message ?? '').trim();
+  // A forward copies a message from a chat I'm in; nothing about its content is taken from the app.
+  let source: MessageDoc | null = null;
+  if (payload.forward) {
+    await resolveConversation(payload.forward.messagesArrayID, userId);
+    source = await MessageModel.findOne({ messagesArrayID: payload.forward.messagesArrayID, messageId: payload.forward.messageId });
+    const cleared = source ? await clearedAt(userId, payload.forward.messagesArrayID) : null;
+    if (!source || source.deleteTrue || (cleared && source.createdAt <= cleared)) throw notFound('MESSAGE_NOT_FOUND', 'That message no longer exists.');
+    if (source.viewOnce || source.credits || source.callLog || source.gameInvite || source.profileCard || source.contactCard) {
+      throw badRequest('CANNOT_FORWARD', 'This message cannot be forwarded.');
+    }
+  }
+  const type = source ? source.type : payload.type ?? 'text';
+  const text = source ? source.text : (payload.message ?? '').trim();
 
   const existing = await MessageModel.findOne({ messagesArrayID, messageId: payload.messageId });
   if (existing) {
@@ -421,7 +448,10 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
   }
 
   let media: MessageDoc['media'] = null;
-  if (type === 'text') {
+  if (source) {
+    if (type !== 'text' && !source.media?.url) throw badRequest('CANNOT_FORWARD', 'This message cannot be forwarded.');
+    media = type === 'text' ? null : source.media;
+  } else if (type === 'text') {
     if (!text) throw badRequest('VALIDATION_ERROR', 'Message text is required.');
   } else {
     const upload = payload.media
@@ -466,6 +496,20 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
     profileCard = { userId, name: me.username ?? '', handle: me.handle ?? null, title: profile.title, profilePictureUrl: me.profilePictureUrl ?? null };
   }
 
+  // A shared contact: the server finds out whether that number is on ChatWazobia.
+  let contactCard: MessageDoc['contactCard'] = null;
+  if (payload.shareContact && !source) {
+    const me = await UserModel.findById(userId).select('phoneNumber');
+    const normalized = normalizePhone(payload.shareContact.phoneNumber, me ? regionOf(me.phoneNumber) : undefined);
+    const found = normalized ? await UserModel.findOne({ phoneNumber: { $in: legacyForms(normalized) } }).select('profilePictureUrl') : null;
+    contactCard = {
+      name: payload.shareContact.name,
+      phoneNumber: normalized ?? payload.shareContact.phoneNumber,
+      userId: found ? String(found._id) : null,
+      profilePictureUrl: found?.profilePictureUrl ?? null,
+    };
+  }
+
   const recipientOnline = peerId !== null && isOnline(peerId);
   const now = new Date();
   const message = await MessageModel.create({
@@ -473,7 +517,7 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
     messagesArrayID,
     type,
     // Cards carry a plain summary for previews, pushes and older apps.
-    text: server.callLog ? callLogSummary(server.callLog) : profileCard ? `🪪 ${profileCard.name}${profileCard.title ? ` · ${profileCard.title}` : ''}` : server.credits
+    text: server.callLog ? callLogSummary(server.callLog) : contactCard ? `👤 ${contactCard.name} · ${contactCard.phoneNumber}` : profileCard ? `🪪 ${profileCard.name}${profileCard.title ? ` · ${profileCard.title}` : ''}` : server.credits
         ? server.credits.recipients?.length
           ? `🪙 ${server.credits.amount} CWC × ${server.credits.recipients.length}`
           : `🪙 ${server.credits.amount} CWC`
@@ -483,14 +527,17 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
     status: recipientOnline ? 'delivered' : 'sent',
     deliveredAt: recipientOnline ? now : null,
     media,
-    transcription: type === 'voice' ? { status: aiConfigured() ? 'pending' : 'failed', text: '', language: null } : null,
+    transcription:
+      type !== 'voice' ? null : source?.transcription?.status === 'done' ? source.transcription : { status: aiConfigured() ? 'pending' : 'failed', text: '', language: null },
     repliedMessageId: payload.repliedMessageId ?? null,
     repliedMessage,
     replyTrue: Boolean(payload.repliedMessageId),
-    viewOnce: Boolean(payload.viewOnce) && (type === 'image' || type === 'video'),
+    viewOnce: !source && Boolean(payload.viewOnce) && (type === 'image' || type === 'video'),
+    forwarded: Boolean(source),
     gameInvite: payload.gameInvite && type === 'text' ? { game: 'ayo', code: payload.gameInvite.code.toUpperCase() } : null,
     credits: server.credits ?? null,
     profileCard,
+    contactCard,
     callLog: server.callLog ?? null,
   });
 
@@ -508,8 +555,8 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
   void notifyConversation(messagesArrayID, [userId, ...recipients]);
   // A call log needs no push of its own: the call already rang, and a missed call has its own push.
   if (!server.callLog) for (const id of recipients) void pushNewMessage(userId, id, message, group?.name);
-  if (type === 'voice' && aiConfigured()) void transcribeVoiceNote(message);
-  else if (!server.credits && !profileCard && !server.callLog) for (const id of recipients) void autoTranslateFor(message, id);
+  if (type === 'voice' && aiConfigured() && message.transcription?.status === 'pending') void transcribeVoiceNote(message);
+  else if (!server.credits && !profileCard && !contactCard && !server.callLog) for (const id of recipients) void autoTranslateFor(message, id);
   if (parent && group) void announceToParent(userId, message, group, parent);
   return dto;
 }
@@ -652,6 +699,8 @@ export async function deleteMessage(userId: string, messageId: string): Promise<
   const message = await findOwnedMessage(messageId, userId);
   if (message.senderId !== userId) throw forbidden('You can only delete your own messages.');
   message.deleteTrue = true;
+  message.deletedAt = new Date();
+  message.deletedText = message.type === 'text' && !message.callLog && !message.credits && !message.profileCard && !message.contactCard && !message.gameInvite ? message.text : null;
   message.text = '';
   message.reactions = [];
   message.translations = {};
@@ -661,7 +710,22 @@ export async function deleteMessage(userId: string, messageId: string): Promise<
     messageId: message.messageId,
     messagesArrayID: message.messagesArrayID,
   });
+  // Everyone keeps a "This message was deleted" line where it was.
+  broadcastMessage(message);
   void notifyConversation(message.messagesArrayID, participantsOf(message));
+}
+
+/** Hands a deleted message's words back to its sender, within an hour, to edit and resend. Once only. */
+export async function recallMessage(userId: string, messageId: string): Promise<{ text: string }> {
+  const message = await findOwnedMessage(messageId, userId);
+  if (message.senderId !== userId) throw forbidden('You can only take back your own messages.');
+  const expired = !message.deletedAt || Date.now() - message.deletedAt.getTime() > RECALL_WINDOW_MS;
+  if (!message.deleteTrue || !message.deletedText || expired) throw badRequest('RECALL_EXPIRED', 'This message can no longer be taken back.');
+  const text = message.deletedText;
+  message.deletedText = null;
+  await message.save();
+  broadcastMessage(message);
+  return { text };
 }
 
 export async function reactToMessage(userId: string, messageId: string, reaction: string | null): Promise<Message> {
@@ -794,4 +858,28 @@ export async function postGroupTransferCard(userId: string, groupId: string, tra
     { groupId: groupChatId(groupId), messageId, type: 'text', message: `${first.amount} CWC` },
     { credits: { transferId: String(first._id), amount: first.amount, recipients: transfers.map((transfer) => ({ userId: transfer.toUserId, name: nameOf.get(transfer.toUserId) ?? '' })) } },
   );
+}
+
+/** Turns a chat's message notifications off until `until`, or back on with null. */
+export async function muteChat(userId: string, chatId: string, until: Date | null): Promise<UserDoc> {
+  const { messagesArrayID } = await resolveConversation(chatId, userId);
+  const user = await UserModel.findById(userId);
+  if (!user) throw notFound('USER_NOT_FOUND', 'Account not found.');
+  if (until && until.getTime() > Date.now()) user.mutedChats.set(messagesArrayID, until);
+  else user.mutedChats.delete(messagesArrayID);
+  await user.save();
+  return user;
+}
+
+/** Deletes a chat for me only: it leaves my list and its messages so far are hidden from me. */
+export async function clearChatForMe(userId: string, chatId: string): Promise<UserDoc> {
+  const { messagesArrayID } = await resolveConversation(chatId, userId);
+  const user = await UserModel.findById(userId);
+  if (!user) throw notFound('USER_NOT_FOUND', 'Account not found.');
+  user.clearedChats.set(messagesArrayID, new Date());
+  user.pinnedChats = user.pinnedChats.filter((id) => id !== messagesArrayID);
+  user.favouriteChats = user.favouriteChats.filter((id) => id !== messagesArrayID);
+  await user.save();
+  await ConversationModel.updateOne({ messagesArrayID }, { $set: { [`unread.${userId}`]: 0 } });
+  return user;
 }

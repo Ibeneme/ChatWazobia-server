@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, userIdOf } from '../middleware/auth';
 import { parseBody, parseQuery } from '../middleware/validate';
-import { captionToken, iceServers, listCalls } from '../services/calls';
+import { captionToken, hideCalls, iceServers, listCalls } from '../services/calls';
 import { cancelScheduled, listScheduled, scheduleCall } from '../services/schedule';
 import { asyncHandler, sendSuccess } from '../utils/response';
 
@@ -14,6 +14,16 @@ router.get(
   asyncHandler(async (req, res) => {
     const { filter } = parseQuery(req, z.object({ filter: z.enum(['all', 'missed']).default('all') }));
     sendSuccess(res, 'Calls retrieved', { calls: await listCalls(userIdOf(req), filter) });
+  }),
+);
+
+/** Deletes calls from my log only. */
+router.post(
+  '/delete',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(req, z.object({ callIds: z.array(z.string().uuid()).min(1).max(100) }));
+    await hideCalls(userIdOf(req), body.callIds);
+    sendSuccess(res, 'Calls deleted');
   }),
 );
 

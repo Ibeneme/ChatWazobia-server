@@ -49,6 +49,8 @@ const schemas = {
     alsoToParent: z.boolean().optional(),
     gameInvite: z.object({ game: z.literal('ayo'), code: z.string().regex(/^[A-Za-z0-9]{4,8}$/) }).optional(),
     shareProfile: z.boolean().optional(),
+    forward: z.object({ messagesArrayID: groupId, messageId }).optional(),
+    shareContact: z.object({ name: z.string().trim().min(1).max(120), phoneNumber: z.string().trim().min(3).max(40) }).optional(),
   }),
   editMessage: z.object({ messageId, message: z.string().trim().min(1).max(5000) }),
   messageRef: z.object({ messageId }),
@@ -207,6 +209,7 @@ export function initializeSocket(server: HttpServer): IoServer {
       await chat.deleteMessage(userId, payload.messageId);
       return undefined;
     });
+    handle('recallMessage', schemas.messageRef, (payload) => chat.recallMessage(userId, payload.messageId));
     handle('reactToMessage', schemas.react, (payload) => chat.reactToMessage(userId, payload.messageId, payload.reaction));
     handle('translateMessage', schemas.translate, (payload) =>
       chat.translateMessage(userId, payload.messageId, payload.targetLanguage),

@@ -24,6 +24,18 @@ export interface IUser {
   /** Off means no promotional pushes (tips, game invites from the team). */
   promoPushes: boolean;
   autoTranslate: boolean;
+  /** Chats kept at the top of my list, newest pin first. */
+  pinnedChats: string[];
+  /** Chats I starred, for the Favourites filter. */
+  favouriteChats: string[];
+  /** People whose calls stay at the top of my call log. */
+  pinnedCallPeers: string[];
+  /** People starred in my call log, for its Favourites tab. */
+  favouriteCallPeers: string[];
+  /** Chats whose message notifications are off, until when. */
+  mutedChats: Map<string, Date>;
+  /** Chats I deleted for myself: messages up to this moment stay hidden for me. */
+  clearedChats: Map<string, Date>;
   lastSeen?: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -50,12 +62,25 @@ const userSchema = new Schema<IUser>(
     readReceipts: { type: Boolean, default: true },
     readAloudVoice: { type: String, enum: ['aunty', 'uncle'], default: 'aunty' },
     promoPushes: { type: Boolean, default: true },
+    pinnedChats: { type: [String], default: [] },
+    favouriteChats: { type: [String], default: [] },
+    pinnedCallPeers: { type: [String], default: [] },
+    favouriteCallPeers: { type: [String], default: [] },
+    mutedChats: { type: Map, of: Date, default: {} },
+    clearedChats: { type: Map, of: Date, default: {} },
     lastSeen: { type: Date, default: null },
   },
   { timestamps: true },
 );
 
 export const UserModel = model<IUser>('User', userSchema);
+
+/** Mutes still running, as chat id → ISO time they end. */
+function mutedUntil(muted: Map<string, Date> | Record<string, Date> | undefined): Record<string, string> {
+  const entries = muted instanceof Map ? [...muted.entries()] : Object.entries(muted ?? {});
+  const now = Date.now();
+  return Object.fromEntries(entries.filter(([, until]) => new Date(until).getTime() > now).map(([id, until]) => [id, new Date(until).toISOString()]));
+}
 
 export function toUserDto(user: UserDoc | (IUser & { _id: unknown })): UserDto {
   const name = user.username ?? '';
@@ -79,6 +104,11 @@ export function toUserDto(user: UserDoc | (IUser & { _id: unknown })): UserDto {
     promoPushes: user.promoPushes ?? true,
     isAdmin: isAppAdmin(user),
     autoTranslate: user.autoTranslate ?? false,
+    pinnedChats: user.pinnedChats ?? [],
+    favouriteChats: user.favouriteChats ?? [],
+    pinnedCallPeers: user.pinnedCallPeers ?? [],
+    favouriteCallPeers: user.favouriteCallPeers ?? [],
+    mutedChats: mutedUntil(user.mutedChats),
     lastSeen: user.lastSeen ? user.lastSeen.toISOString() : null,
     createdAt: user.createdAt ? user.createdAt.toISOString() : fallback,
     updatedAt: user.updatedAt ? user.updatedAt.toISOString() : fallback,

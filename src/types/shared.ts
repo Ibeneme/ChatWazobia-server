@@ -37,6 +37,8 @@ export type ErrorCode =
   | 'MESSAGE_NOT_FOUND'
   | 'NOT_ON_CHATWAZOBIA'
   | 'UPLOAD_INVALID'
+  | 'CANNOT_FORWARD'
+  | 'RECALL_EXPIRED'
   | 'UPLOAD_TOO_LARGE'
   | 'AI_UNAVAILABLE'
   | 'AI_FAILED'
@@ -103,6 +105,16 @@ export interface User {
   /** Can use the admin tools: pushes, reports, the daily plan. */
   isAdmin: boolean;
   autoTranslate: boolean;
+  /** Chats kept at the top of the list, newest pin first. */
+  pinnedChats: string[];
+  /** Starred chats, for the Favourites filter. */
+  favouriteChats: string[];
+  /** People whose calls stay at the top of the call log. */
+  pinnedCallPeers: string[];
+  /** People starred in the call log. */
+  favouriteCallPeers: string[];
+  /** Chats with message notifications off: chat id → ISO time the mute ends. */
+  mutedChats: Record<string, string>;
   lastSeen: string | null;
   createdAt: string;
   updatedAt: string;
@@ -211,6 +223,11 @@ export interface Message {
   replyTrue: boolean;
   /** Set when a team message was also announced to its parent group. */
   fromTeam: { groupId: string; name: string } | null;
+  /** Shown as "Forwarded" above the message. */
+  forwarded: boolean;
+  deletedAt?: string | null;
+  /** Until then its sender can take a deleted text message back to edit and resend. */
+  recallUntil?: string | null;
   /** An invitation to an online game table; the text says the same for older apps and previews. */
   gameInvite: GameInvite | null;
   /** ChatWazobia Coins sent with this message; posted only by the server after a transfer. */
@@ -218,6 +235,8 @@ export interface Message {
   credits: { transferId: string; amount: number; recipients?: { userId: string; name: string }[] } | null;
   /** A professional profile card; a snapshot taken when it was shared. */
   profileCard: ProfileCard | null;
+  /** A phone contact shared in the chat; userId is set when they're on ChatWazobia. */
+  contactCard?: ContactCard | null;
   /** A call between the two people, logged in their chat: missed, declined, or how long it lasted. */
   callLog: CallLog | null;
   /** A photo or video each receiver can open once. Its address is never sent with the message. */
@@ -379,6 +398,13 @@ export type Ack<T = undefined> =
 
 export type AckFn<T = undefined> = (response: Ack<T>) => void;
 
+export interface ContactCard {
+  name: string;
+  phoneNumber: string;
+  userId: string | null;
+  profilePictureUrl: string | null;
+}
+
 export interface SendMessagePayload {
   /** Client generated UUID; makes retries idempotent. */
   messageId: string;
@@ -401,6 +427,10 @@ export interface SendMessagePayload {
   viewOnce?: boolean;
   /** In a team: also post this message to the parent group. Admins only. */
   alsoToParent?: boolean;
+  /** Sends a copy of a message from a chat I'm in; type, text and media come from it. */
+  forward?: { messagesArrayID: string; messageId: string };
+  /** Share someone from my phone contacts as a card. */
+  shareContact?: { name: string; phoneNumber: string };
 }
 
 // ───────────────────────── Credits ─────────────────────────
@@ -545,6 +575,8 @@ export interface ClientToServerEvents {
     ack?: AckFn<Message>,
   ) => void;
   deleteMessage: (payload: { messageId: string }, ack?: AckFn) => void;
+  /** A deleted text message's words, back to its sender within an hour. */
+  recallMessage: (payload: { messageId: string }, ack?: AckFn<{ text: string }>) => void;
   reactToMessage: (
     payload: { messageId: string; reaction: string | null },
     ack?: AckFn<Message>,

@@ -4,7 +4,8 @@ import { isSupportedLanguage } from '../config/languages';
 import { authenticate, userIdOf } from '../middleware/auth';
 import { aiLimiter } from '../middleware/rateLimit';
 import { parseBody, parseParams, parseQuery } from '../middleware/validate';
-import { getMessages, getSharedMessages, listConversations, openDirectConversation, speakMessage, translateMessage } from '../services/chat';
+import { clearChatForMe, getMessages, getSharedMessages, muteChat, listConversations, openDirectConversation, speakMessage, translateMessage } from '../services/chat';
+import { toUserDto } from '../models/User';
 import { asyncHandler, sendSuccess } from '../utils/response';
 
 const router = Router();
@@ -13,6 +14,30 @@ router.use(authenticate);
 const language = z.string().refine(isSupportedLanguage, 'Unsupported language');
 const messageIdParams = z.object({ messageId: z.string().min(8).max(64) });
 const languageBody = z.object({ targetLanguage: language.optional() });
+
+const chatParams = z.object({ messagesArrayID: z.string().regex(/^(?:[a-f0-9]{48}|g[a-f0-9]{24})$/) });
+
+/** Mutes a chat's notifications until a time (at most a year ahead), or unmutes with null. */
+router.put(
+  '/chats/:messagesArrayID/mute',
+  asyncHandler(async (req, res) => {
+    const { messagesArrayID } = parseParams(req, chatParams);
+    const { until } = parseBody(req, z.object({ until: z.coerce.date().nullable() }));
+    const latest = Date.now() + 366 * 24 * 60 * 60 * 1000;
+    const user = await muteChat(userIdOf(req), messagesArrayID, until && until.getTime() > latest ? new Date(latest) : until);
+    sendSuccess(res, until ? 'Chat muted' : 'Chat unmuted', { user: toUserDto(user) });
+  }),
+);
+
+/** Deletes a chat for me only. */
+router.delete(
+  '/chats/:messagesArrayID',
+  asyncHandler(async (req, res) => {
+    const { messagesArrayID } = parseParams(req, chatParams);
+    const user = await clearChatForMe(userIdOf(req), messagesArrayID);
+    sendSuccess(res, 'Chat deleted', { user: toUserDto(user) });
+  }),
+);
 
 router.get(
   '/get-messages/:messagesArrayID',

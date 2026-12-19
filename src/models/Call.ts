@@ -11,6 +11,8 @@ export interface ICall {
   answeredAt?: Date | null;
   endedAt?: Date | null;
   durationSeconds: number;
+  /** People who deleted this call from their own log. */
+  hiddenFor: string[];
 }
 
 export type CallDoc = HydratedDocument<ICall>;
@@ -18,6 +20,7 @@ export type CallDoc = HydratedDocument<ICall>;
 const callSchema = new Schema<ICall>(
   {
     callId: { type: String, required: true, unique: true },
+    hiddenFor: { type: [String], default: [] },
     type: { type: String, enum: ['audio', 'video'], required: true },
     status: {
       type: String,

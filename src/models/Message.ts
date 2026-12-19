@@ -30,12 +30,17 @@ export interface IMessage {
   reactionTrue: boolean;
   editingTrue: boolean;
   deleteTrue: boolean;
+  deletedAt?: Date | null;
+  /** A deleted text message's words, kept for its sender to edit and resend within an hour. */
+  deletedText?: string | null;
   replyTrue: boolean;
   /** Set on a copy of a team message announced to its parent group. */
   fromTeam: { groupId: string; name: string } | null;
+  forwarded: boolean;
   gameInvite: { game: 'ayo'; code: string } | null;
   credits: { transferId: string; amount: number; recipients?: { userId: string; name: string }[] } | null;
   profileCard: { userId: string; name: string; handle: string | null; title: string; profilePictureUrl: string | null } | null;
+  contactCard: { name: string; phoneNumber: string; userId: string | null; profilePictureUrl: string | null } | null;
   callLog: { callId: string; type: 'audio' | 'video'; outcome: 'missed' | 'declined' | 'completed'; durationSeconds: number } | null;
   viewOnce: boolean;
   openedBy: string[];
@@ -92,8 +97,11 @@ const messageSchema = new Schema<IMessage>(
     reactionTrue: { type: Boolean, default: false },
     editingTrue: { type: Boolean, default: false },
     deleteTrue: { type: Boolean, default: false },
+    deletedAt: { type: Date, default: null },
+    deletedText: { type: String, default: null },
     replyTrue: { type: Boolean, default: false },
     fromTeam: { type: new Schema({ groupId: String, name: String }, { _id: false }), default: null },
+    forwarded: { type: Boolean, default: false },
     gameInvite: { type: new Schema({ game: { type: String, enum: ['ayo'] }, code: String }, { _id: false }), default: null },
     credits: {
       type: new Schema({ transferId: String, amount: Number, recipients: { type: [new Schema({ userId: String, name: String }, { _id: false })], default: undefined } }, { _id: false }),
@@ -101,6 +109,10 @@ const messageSchema = new Schema<IMessage>(
     },
     profileCard: {
       type: new Schema({ userId: String, name: String, handle: { type: String, default: null }, title: String, profilePictureUrl: { type: String, default: null } }, { _id: false }),
+      default: null,
+    },
+    contactCard: {
+      type: new Schema({ name: String, phoneNumber: String, userId: { type: String, default: null }, profilePictureUrl: { type: String, default: null } }, { _id: false }),
       default: null,
     },
     callLog: {
@@ -145,6 +157,9 @@ function normalizeTranslations(value: unknown): Record<string, MessageTranslatio
   }
   return result;
 }
+
+/** A sender can take back a deleted text message, to edit and resend it, for this long. */
+export const RECALL_WINDOW_MS = 60 * 60 * 1000;
 
 export function toMessageDto(message: MessageDoc | (IMessage & { _id: unknown })): MessageDto {
   const createdAt = message.createdAt ?? new Date();
@@ -192,6 +207,10 @@ export function toMessageDto(message: MessageDoc | (IMessage & { _id: unknown })
     reactionTrue: Boolean(message.reactionTrue),
     editingTrue: Boolean(message.editingTrue),
     deleteTrue: deleted,
+    deletedAt: deleted && message.deletedAt ? message.deletedAt.toISOString() : null,
+    // Only whether the sender may still take it back; the words themselves go out only to the sender, on request.
+    recallUntil:
+      deleted && message.deletedText && message.deletedAt ? new Date(message.deletedAt.getTime() + RECALL_WINDOW_MS).toISOString() : null,
     replyTrue: Boolean(message.replyTrue),
     viewOnce: sealed,
     openedBy: message.openedBy ?? [],
@@ -214,9 +233,19 @@ export function toMessageDto(message: MessageDoc | (IMessage & { _id: unknown })
             profilePictureUrl: message.profileCard.profilePictureUrl ?? null,
           }
         : null,
+    contactCard:
+      message.contactCard?.phoneNumber && !deleted
+        ? {
+            name: message.contactCard.name ?? '',
+            phoneNumber: message.contactCard.phoneNumber,
+            userId: message.contactCard.userId ?? null,
+            profilePictureUrl: message.contactCard.profilePictureUrl ?? null,
+          }
+        : null,
     callLog: message.callLog?.callId
       ? { callId: message.callLog.callId, type: message.callLog.type, outcome: message.callLog.outcome, durationSeconds: message.callLog.durationSeconds ?? 0 }
       : null,
+    forwarded: Boolean(message.forwarded),
     fromTeam: message.fromTeam?.groupId ? { groupId: message.fromTeam.groupId, name: message.fromTeam.name } : null,
     createdAt: createdAt.toISOString(),
     updatedAt: (message.updatedAt ?? createdAt).toISOString(),

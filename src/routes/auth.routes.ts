@@ -26,6 +26,11 @@ const phoneSchema = z.object({ phoneNumber: z.string().trim().min(7).max(20) });
 const verifySchema = phoneSchema.extend({ otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be 6 digits') });
 const refreshSchema = z.object({ refreshToken: z.string().min(20) });
 const logoutSchema = refreshSchema.extend({ pushToken: z.string().max(300).optional() });
+/** A conversation id as the app sends it: a group's "g" + id, or a one-to-one chat id. */
+const chatId = z.string().regex(/^(?:[a-f0-9]{48}|g[a-f0-9]{24})$/);
+const peerId = z.string().regex(/^[a-f0-9]{24}$/);
+const MAX_PINNED = 5;
+const MAX_FAVOURITES = 100;
 const updateSchema = z
   .object({
     username: z.string().trim().min(3).max(40).optional(),
@@ -37,6 +42,10 @@ const updateSchema = z
     readAloudVoice: z.enum(['aunty', 'uncle']).optional(),
     promoPushes: z.boolean().optional(),
     handle: z.string().trim().max(21).optional(),
+    pinnedChats: z.array(chatId).max(MAX_PINNED).optional(),
+    favouriteChats: z.array(chatId).max(MAX_FAVOURITES).optional(),
+    pinnedCallPeers: z.array(peerId).max(MAX_PINNED).optional(),
+    favouriteCallPeers: z.array(peerId).max(MAX_FAVOURITES).optional(),
   })
   .refine((body) => Object.values(body).some((value) => value !== undefined), 'Nothing to update');
 
@@ -164,6 +173,10 @@ router.put(
     if (body.readReceipts !== undefined) user.readReceipts = body.readReceipts;
     if (body.readAloudVoice !== undefined) user.readAloudVoice = body.readAloudVoice;
     if (body.promoPushes !== undefined) user.promoPushes = body.promoPushes;
+    if (body.pinnedChats !== undefined) user.pinnedChats = [...new Set(body.pinnedChats)];
+    if (body.favouriteChats !== undefined) user.favouriteChats = [...new Set(body.favouriteChats)];
+    if (body.pinnedCallPeers !== undefined) user.pinnedCallPeers = [...new Set(body.pinnedCallPeers)];
+    if (body.favouriteCallPeers !== undefined) user.favouriteCallPeers = [...new Set(body.favouriteCallPeers)];
     if (body.handle !== undefined) {
       const handle = normalizeHandle(body.handle);
       if (!handle) throw badRequest('HANDLE_INVALID', 'Use 3–20 letters, numbers or underscores.');
