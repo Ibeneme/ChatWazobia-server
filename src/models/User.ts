@@ -20,6 +20,7 @@ export interface IUser {
   language: AppLanguage;
   translationLanguage: string;
   readReceipts: boolean;
+  readAloudVoice: 'aunty' | 'uncle';
   /** Off means no promotional pushes (tips, game invites from the team). */
   promoPushes: boolean;
   autoTranslate: boolean;
@@ -47,6 +48,7 @@ const userSchema = new Schema<IUser>(
     translationLanguage: { type: String, default: 'pcm' },
     autoTranslate: { type: Boolean, default: false },
     readReceipts: { type: Boolean, default: true },
+    readAloudVoice: { type: String, enum: ['aunty', 'uncle'], default: 'aunty' },
     promoPushes: { type: Boolean, default: true },
     lastSeen: { type: Date, default: null },
   },
@@ -73,6 +75,7 @@ export function toUserDto(user: UserDoc | (IUser & { _id: unknown })): UserDto {
     language: user.language ?? 'en',
     translationLanguage: user.translationLanguage ?? 'pcm',
     readReceipts: user.readReceipts ?? true,
+    readAloudVoice: user.readAloudVoice === 'uncle' ? 'uncle' : 'aunty',
     promoPushes: user.promoPushes ?? true,
     isAdmin: isAppAdmin(user),
     autoTranslate: user.autoTranslate ?? false,

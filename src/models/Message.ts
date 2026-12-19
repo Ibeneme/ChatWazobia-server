@@ -130,9 +130,16 @@ function normalizeTranslations(value: unknown): Record<string, MessageTranslatio
   if (!value || typeof value !== 'object') return result;
   for (const [language, entry] of Object.entries(value as Record<string, unknown>)) {
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-      const { text, audioUrl } = entry as { text?: unknown; audioUrl?: unknown };
+      const { text, audioUrl, voices } = entry as { text?: unknown; audioUrl?: unknown; voices?: unknown };
       if (typeof text === 'string') {
-        result[language] = { text, audioUrl: typeof audioUrl === 'string' ? audioUrl : null };
+        const voiced: MessageTranslation['voices'] = {};
+        if (voices && typeof voices === 'object') {
+          for (const voice of ['aunty', 'uncle'] as const) {
+            const url = (voices as Record<string, unknown>)[voice];
+            if (typeof url === 'string') voiced[voice] = url;
+          }
+        }
+        result[language] = { text, audioUrl: typeof audioUrl === 'string' ? audioUrl : null, voices: voiced };
       }
     }
   }

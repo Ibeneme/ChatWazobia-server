@@ -32,6 +32,7 @@ const updateSchema = z
     translationLanguage: z.string().refine(isSupportedLanguage, 'Unsupported language').optional(),
     autoTranslate: z.boolean().optional(),
     readReceipts: z.boolean().optional(),
+    readAloudVoice: z.enum(['aunty', 'uncle']).optional(),
     promoPushes: z.boolean().optional(),
     handle: z.string().trim().max(21).optional(),
   })
@@ -156,6 +157,7 @@ router.put(
     if (body.translationLanguage !== undefined) user.translationLanguage = body.translationLanguage;
     if (body.autoTranslate !== undefined) user.autoTranslate = body.autoTranslate;
     if (body.readReceipts !== undefined) user.readReceipts = body.readReceipts;
+    if (body.readAloudVoice !== undefined) user.readAloudVoice = body.readAloudVoice;
     if (body.promoPushes !== undefined) user.promoPushes = body.promoPushes;
     if (body.handle !== undefined) {
       const handle = normalizeHandle(body.handle);

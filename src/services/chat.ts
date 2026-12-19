@@ -560,15 +560,16 @@ async function transcribeVoiceNote(message: MessageDoc): Promise<void> {
   }
   await message.save();
   broadcastMessage(message);
-  if (message.transcription?.status === 'done') for (const id of message.receiverId) void autoTranslateFor(message, id);
+  // Every voice note is translated for its listeners, so they can always read it in their language.
+  if (message.transcription?.status === 'done') for (const id of message.receiverId) void autoTranslateFor(message, id, true);
 }
 
 /** Translates up-front for recipients who switched auto-translate on. */
-async function autoTranslateFor(message: MessageDoc, recipientId: string): Promise<void> {
+async function autoTranslateFor(message: MessageDoc, recipientId: string, always = false): Promise<void> {
   if (!aiConfigured()) return;
   try {
     const recipient = await UserModel.findById(recipientId);
-    if (!recipient?.autoTranslate) return;
+    if (!recipient || (!always && !recipient.autoTranslate)) return;
     await translateMessage(recipientId, message.messageId, recipient.translationLanguage);
   } catch (error) {
     logger.warn(`Auto-translate skipped for ${message.messageId}: ${error instanceof Error ? error.message : String(error)}`);
@@ -618,11 +619,14 @@ export async function speakMessage(userId: string, messageId: string, requested?
   const message = await findOwnedMessage(messageId, userId);
   const translation = readTranslation(message, language);
   if (!translation) throw notFound('MESSAGE_NOT_FOUND', 'Translation not found.');
-  if (translation.audioUrl) return toMessageDto(message);
+  // Each person picks who reads to them: Aunty Sabi or Uncle Sabi. Both versions are kept.
+  const voice = (await UserModel.findById(userId).select('readAloudVoice').lean())?.readAloudVoice === 'uncle' ? 'uncle' : 'aunty';
+  const entry = (message.translations ?? {})[language] as { voices?: Record<string, unknown> } | undefined;
+  if (typeof entry?.voices?.[voice] === 'string') return toMessageDto(message);
 
-  const audio = await synthesizeSpeech(translation.text);
-  const stored = await saveFile(`speech/${message.messagesArrayID}/${message.messageId}-${language}.mp3`, audio, 'audio/mpeg');
-  await MessageModel.updateOne({ _id: message._id }, { $set: { [`translations.${language}.audioUrl`]: stored.url } });
+  const audio = await synthesizeSpeech(translation.text, voice);
+  const stored = await saveFile(`speech/${message.messagesArrayID}/${message.messageId}-${language}-${voice}.mp3`, audio, 'audio/mpeg');
+  await MessageModel.updateOne({ _id: message._id }, { $set: { [`translations.${language}.voices.${voice}`]: stored.url } });
   const updated = await MessageModel.findById(message._id);
   if (!updated) throw notFound('MESSAGE_NOT_FOUND', 'Message not found.');
   return broadcastMessage(updated);

@@ -66,7 +66,7 @@ export async function checkPronunciation(
 
 /** A Sabi reply read aloud in that Sabi's voice, made once and then served from storage. */
 export async function sabiSpeech(persona: SabiPersona, text: string): Promise<string> {
-  const key = crypto.createHash('sha1').update(`sabi:${persona}\n${text}`).digest('hex');
+  const key = crypto.createHash('sha1').update(`sabi:v3:${persona}\n${text}`).digest('hex');
   const cached = await SpeechClipModel.findOne({ key }).lean();
   if (cached) return cached.url;
   const audio = await synthesizeSpeech(text, persona);

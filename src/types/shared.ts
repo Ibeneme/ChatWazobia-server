@@ -96,6 +96,8 @@ export interface User {
   translationLanguage: string;
   /** Others see when I've read their messages (blue ticks). Off works both ways. */
   readReceipts: boolean;
+  /** Who reads translated messages aloud. */
+  readAloudVoice: SabiVoice;
   /** Promotional pushes from the team (tips, games); people can switch them off. */
   promoPushes: boolean;
   /** Can use the admin tools: pushes, reports, the daily plan. */
@@ -173,9 +175,14 @@ export interface MessageMedia {
 
 export interface MessageTranslation {
   text: string;
-  /** Synthesised speech of the translation (created on demand). */
+  /** Synthesised speech of the translation (created on demand). Older, plain voice. */
   audioUrl: string | null;
+  /** The translation read aloud by Aunty Sabi or Uncle Sabi, made on demand. */
+  voices: Partial<Record<SabiVoice, string>>;
 }
+
+/** Who reads translations aloud: Aunty Sabi (a Nigerian woman) or Uncle Sabi (a Nigerian man). */
+export type SabiVoice = 'aunty' | 'uncle';
 
 export interface Message {
   _id: string;
