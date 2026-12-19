@@ -17,14 +17,20 @@ function safeEqual(a: string, b: string): boolean {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
+const testPhones = new Set((env.TEST_PHONES ?? '').split(',').map((phone) => phone.trim()).filter(Boolean));
+
+/** A test account: it signs in with the fixed TEST_OTP and is sent no SMS. */
+export const isTestPhone = (phoneNumber: string) => Boolean(env.TEST_OTP) && testPhones.has(phoneNumber);
+
 /** Creates and sends a 6 digit code. Returns the code only so dev mode can expose it. */
 export async function generateAndSendOtp(phoneNumber: string): Promise<string> {
   const now = Date.now();
+  const testAccount = isTestPhone(phoneNumber);
   const existing = await OtpModel.findOne({ phoneNumber });
   let count = 1;
   let windowStartedAt = new Date(now);
 
-  if (existing && !env.OTP_NO_LIMITS) {
+  if (existing && !env.OTP_NO_LIMITS && !testAccount) {
     const sinceLast = now - existing.lastSentAt.getTime();
     if (sinceLast < env.OTP_RESEND_COOLDOWN_SECONDS * 1000) {
       const wait = Math.ceil((env.OTP_RESEND_COOLDOWN_SECONDS * 1000 - sinceLast) / 1000);
@@ -39,7 +45,7 @@ export async function generateAndSendOtp(phoneNumber: string): Promise<string> {
     }
   }
 
-  const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+  const code = testAccount ? env.TEST_OTP! : crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
   await OtpModel.findOneAndUpdate(
     { phoneNumber },
     {
@@ -53,7 +59,7 @@ export async function generateAndSendOtp(phoneNumber: string): Promise<string> {
     { upsert: true, setDefaultsOnInsert: true },
   );
 
-  await sendSms(phoneNumber, `Your Chat WaZoBia AI verification code is ${code}. It expires in ${Math.round(env.OTP_TTL_SECONDS / 60)} minutes.`);
+  if (!testAccount) await sendSms(phoneNumber, `Your Chat WaZoBia AI verification code is ${code}. It expires in ${Math.round(env.OTP_TTL_SECONDS / 60)} minutes.`);
   return code;
 }
 

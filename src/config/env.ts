@@ -37,6 +37,10 @@ const schema = z.object({
   OTP_DEV_EXPOSE: bool(false),
   /** Turns off OTP rate limits and cooldowns, for testing. Switch off before launch. */
   OTP_NO_LIMITS: bool(false),
+  /** Test numbers (comma separated, +234...) that sign in with TEST_OTP and get no SMS, like app-review accounts. */
+  TEST_PHONES: optional,
+  /** The fixed 6-digit code for TEST_PHONES. Without it, test numbers behave like any other. */
+  TEST_OTP: z.string().regex(/^\d{6}$/).optional(),
   DEFAULT_PHONE_REGION: z.string().length(2).default('NG'),
   CORS_ORIGINS: z.string().default('*'),
   PUBLIC_BASE_URL: optional,
