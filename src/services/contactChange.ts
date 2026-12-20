@@ -62,33 +62,52 @@ export async function startChange(userId: string, kind: 'phone' | 'email', raw: 
     if (await UserModel.exists({ email: value })) throw badRequest('EMAIL_TAKEN', 'Another account uses that email.');
   }
 
+  const mask = (text: string) => (kind === 'email' ? text.replace(/^(.).*(@.*)$/, '$1•••$2') : `•••${text.slice(-4)}`);
+  const to = { old: current ? mask(current) : null, new: mask(value) };
+
   const pending = await ContactChangeModel.findOne({ userId });
-  if (pending && !env.OTP_NO_LIMITS && Date.now() - pending.sentAt.getTime() < COOLDOWN_MS) {
-    throw tooMany('OTP_COOLDOWN', 'Please wait a few seconds before asking for new codes.');
-  }
+  const sameTarget = Boolean(pending && pending.kind === kind && pending.newValue === value && pending.expiresAt.getTime() > Date.now());
+  // Asked again for the same address within a few seconds (a double tap, or two quick tries):
+  // the codes already sent stay the ones to use, so no second email makes the first one wrong.
+  if (sameTarget && !env.OTP_NO_LIMITS && Date.now() - pending!.sentAt.getTime() < COOLDOWN_MS) return { to };
 
   const oldCode = current ? newCode() : null;
   const freshCode = newCode();
-  await ContactChangeModel.findOneAndUpdate(
-    { userId },
-    {
-      userId,
-      kind,
-      newValue: value,
-      oldCode: oldCode ? hash(userId, 'old', oldCode) : null,
-      newCode: hash(userId, 'new', freshCode),
-      attempts: 0,
-      expiresAt: new Date(Date.now() + TTL_MS),
-      sentAt: new Date(),
-    },
-    { upsert: true },
-  );
-  if (current && oldCode) await deliver(kind, current, oldCode, 'old');
-  await deliver(kind, value, freshCode, 'new', !current);
+  const sentAt = new Date();
+  try {
+    await ContactChangeModel.findOneAndUpdate(
+      // Claimed in one step: of two requests racing for the same address, only one sends codes.
+      env.OTP_NO_LIMITS ? { userId } : { userId, $nor: [{ kind, newValue: value, sentAt: { $gt: new Date(Date.now() - COOLDOWN_MS) } }] },
+      {
+        userId,
+        kind,
+        newValue: value,
+        oldCode: oldCode ? hash(userId, 'old', oldCode) : null,
+        newCode: hash(userId, 'new', freshCode),
+        // A resend to the same address: the code in the earlier email still works.
+        previousNewCode: sameTarget ? pending!.newCode : null,
+        attempts: 0,
+        expiresAt: new Date(Date.now() + TTL_MS),
+        sentAt,
+      },
+      { upsert: true },
+    );
+  } catch (error) {
+    // The other request won the race (unique userId): its codes are on their way.
+    if ((error as { code?: number }).code === 11000) return { to };
+    throw error;
+  }
+  try {
+    if (current && oldCode) await deliver(kind, current, oldCode, 'old');
+    await deliver(kind, value, freshCode, 'new', !current);
+  } catch (error) {
+    // Nothing usable was sent: forget these codes so the next try starts clean.
+    await ContactChangeModel.deleteOne({ userId, sentAt });
+    throw error;
+  }
 
-  const mask = (text: string) => (kind === 'email' ? text.replace(/^(.).*(@.*)$/, '$1•••$2') : `•••${text.slice(-4)}`);
   return {
-    to: { old: current ? mask(current) : null, new: mask(value) },
+    to,
     ...(env.OTP_DEV_EXPOSE ? { devCodes: { old: oldCode, new: freshCode } } : {}),
   };
 }
@@ -102,7 +121,8 @@ export async function confirmChange(userId: string, codes: { old?: string; new: 
     throw tooMany('OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Start again.');
   }
   const oldOk = pending.oldCode === null || (codes.old !== undefined && same(pending.oldCode, hash(userId, 'old', codes.old)));
-  const newOk = same(pending.newCode, hash(userId, 'new', codes.new));
+  const typed = hash(userId, 'new', codes.new);
+  const newOk = same(pending.newCode, typed) || (pending.previousNewCode !== null && same(pending.previousNewCode, typed));
   if (!oldOk || !newOk) {
     await ContactChangeModel.updateOne({ userId }, { $inc: { attempts: 1 } });
     throw badRequest('OTP_INVALID', 'A code you entered is incorrect.');
