@@ -299,6 +299,7 @@ export function initializeSocket(server: HttpServer): IoServer {
       return typeof value === 'string' ? value.split(',')[0]?.trim() : undefined;
     };
     const area = header('cf-connecting-ip') ?? (env.isProduction ? header('x-forwarded-for') : undefined) ?? socket.handshake.address;
+    void tap.socketCame(userId, socket.id, area).catch((error) => logger.error('TapConnect presence failed', error));
     handle('tap:open', schemas.tapOpen, (payload) => tap.openTap(userId, socket.id, area, payload.fields));
     handle('tap:close', schemas.empty, () => tap.closeTap(userId));
     handle('tap:request', schemas.tapRequest, (payload) => tap.requestTap(userId, payload.to, payload.fields));

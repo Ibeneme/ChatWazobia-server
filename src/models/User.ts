@@ -38,6 +38,8 @@ export interface IUser {
   emergencyContacts: string[];
   /** Who may add me to a group straight away; others send me an invitation. */
   groupAdds: 'everyone' | 'contacts' | 'nobody';
+  /** People nearby (same network) may find me in TapConnect while the app is open, without my opening it. */
+  tapDiscoverable: boolean;
   /** Chats whose message notifications are off, until when. */
   mutedChats: Map<string, Date>;
   /** Chats I deleted for myself: messages up to this moment stay hidden for me. */
@@ -85,6 +87,7 @@ const userSchema = new Schema<IUser>(
     favouriteCallPeers: { type: [String], default: [] },
     emergencyContacts: { type: [String], default: [] },
     groupAdds: { type: String, enum: ['everyone', 'contacts', 'nobody'], default: 'everyone' },
+    tapDiscoverable: { type: Boolean, default: true },
     mutedChats: { type: Map, of: Date, default: {} },
     clearedChats: { type: Map, of: Date, default: {} },
     hiddenChats: { type: Map, of: Date, default: {} },
@@ -137,6 +140,7 @@ export function toUserDto(user: UserDoc | (IUser & { _id: unknown })): UserDto {
     favouriteCallPeers: user.favouriteCallPeers ?? [],
     emergencyContacts: user.emergencyContacts ?? [],
     groupAdds: user.groupAdds ?? 'everyone',
+    tapDiscoverable: user.tapDiscoverable ?? true,
     mutedChats: mutedUntil(user.mutedChats),
     lastSeen: user.lastSeen ? user.lastSeen.toISOString() : null,
     createdAt: user.createdAt ? user.createdAt.toISOString() : fallback,

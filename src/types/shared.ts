@@ -124,6 +124,8 @@ export interface User {
   emergencyContacts: string[];
   /** Who may add me to a group straight away; anyone else sends an invitation I accept or decline. */
   groupAdds: GroupAddPolicy;
+  /** People nearby may find me in TapConnect while the app is open. */
+  tapDiscoverable: boolean;
   /** Hidden chats open only with my secret phrase. */
   hasHiddenPhrase: boolean;
   hiddenChatCount: number;

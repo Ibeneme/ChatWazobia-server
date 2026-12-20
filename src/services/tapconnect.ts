@@ -6,8 +6,9 @@ import type { TapCard, TapField, TapPerson } from '../types/shared';
 import { AppError } from '../utils/errors';
 
 /**
- * TapConnect, an AirDrop-like exchange of contact details. People with TapConnect open on the
- * same network see each other; one sends a request, and nothing is shared until the other accepts.
+ * TapConnect, an AirDrop-like exchange of contact details. People on the same network see each
+ * other: those with TapConnect open, and anyone else with the app open who lets nearby people find
+ * them. One sends a request, and nothing is shared until the other accepts.
  */
 
 interface Open {
@@ -26,6 +27,8 @@ interface Pending {
 
 const REQUEST_TTL_MS = 2 * 60_000;
 const open = new Map<string, Open>();
+/** Every connected app, by socket: who and which network. Findable without opening TapConnect. */
+const present = new Map<string, { userId: string; area: string }>();
 const pending = new Map<string, Pending>();
 
 const notFound = () => new AppError(404, 'NOT_FOUND', 'This person is no longer nearby.');
@@ -34,11 +37,24 @@ async function blockedBetween(a: string, b: string): Promise<boolean> {
   return (await BlockModel.exists({ $or: [{ userId: a, blockedId: b }, { userId: b, blockedId: a }] })) !== null;
 }
 
+/**
+ * People in an area with the app open but TapConnect closed, who let nearby people find them.
+ * They show name, photo and username only: no part of their number.
+ */
+async function passiveIn(area: string, except: Set<string>): Promise<TapPerson[]> {
+  const ids = [...new Set([...present.values()].filter((entry) => entry.area === area && !except.has(entry.userId)).map((entry) => entry.userId))];
+  if (ids.length === 0) return [];
+  const users = await UserModel.find({ _id: { $in: ids }, tapDiscoverable: { $ne: false } }).select('username handle profilePictureUrl');
+  return users.map((user) => ({ userId: String(user._id), name: user.username ?? '', username: user.handle ?? null, photoUrl: user.profilePictureUrl ?? null, phoneTail: null }));
+}
+
 /** Everyone else in my area, without people either of us blocked. */
 async function nearbyFor(userId: string): Promise<TapPerson[]> {
   const me = open.get(userId);
   if (!me) return [];
-  const others = [...open.values()].filter((entry) => entry.area === me.area && entry.person.userId !== userId);
+  const opened = [...open.values()].filter((entry) => entry.area === me.area && entry.person.userId !== userId).map((entry) => entry.person);
+  const passive = await passiveIn(me.area, new Set([userId, ...opened.map((person) => person.userId)]));
+  const others = [...opened, ...passive].map((person) => ({ person }));
   if (others.length === 0) return [];
   const ids = others.map((entry) => entry.person.userId);
   const blocks = await BlockModel.find({
@@ -53,6 +69,7 @@ async function nearbyFor(userId: string): Promise<TapPerson[]> {
 
 async function refreshArea(area: string): Promise<void> {
   const members = [...open.values()].filter((entry) => entry.area === area);
+  if (members.length === 0) return;
   await Promise.all(members.map(async (entry) => emitToUser(entry.person.userId, 'tap:nearby', await nearbyFor(entry.person.userId))));
 }
 
@@ -81,15 +98,31 @@ export async function closeTap(userId: string): Promise<void> {
   await refreshArea(entry.area);
 }
 
-/** The socket that opened TapConnect went away. */
+/** An app connected: people with TapConnect open on its network now see this person too. */
+export async function socketCame(userId: string, socketId: string, area: string): Promise<void> {
+  present.set(socketId, { userId, area });
+  await refreshArea(area);
+}
+
+/** A socket went away: it leaves the nearby lists, and closes TapConnect if it had it open. */
 export async function socketGone(userId: string, socketId: string): Promise<void> {
+  const was = present.get(socketId);
+  present.delete(socketId);
   if (open.get(userId)?.socketId === socketId) await closeTap(userId);
+  else if (was) await refreshArea(was.area);
+}
+
+/** Someone nearby I may send a request to: with TapConnect open, or findable with the app open. */
+async function reachable(to: string, area: string): Promise<boolean> {
+  const opened = open.get(to);
+  if (opened) return opened.area === area;
+  if (![...present.values()].some((entry) => entry.userId === to && entry.area === area)) return false;
+  return (await UserModel.exists({ _id: to, tapDiscoverable: { $ne: false } })) !== null;
 }
 
 export async function requestTap(userId: string, to: string, fields: TapField[]): Promise<{ requestId: string }> {
   const me = open.get(userId);
-  const them = open.get(to);
-  if (!me || !them || me.area !== them.area || to === userId) throw notFound();
+  if (!me || to === userId || !(await reachable(to, me.area))) throw notFound();
   if (await blockedBetween(userId, to)) throw notFound();
   if (fields.length === 0) throw new AppError(400, 'VALIDATION_ERROR', 'Choose at least one detail to share.');
   const requestId = randomUUID();
