@@ -90,6 +90,9 @@ const schemas = {
   callReaction: z.object({ callId, emoji: z.enum(['❤️', '😂', '👍', '👏', '🔥']) }),
   callCaptions: z.object({ callId, on: z.boolean() }),
   callScreen: z.object({ callId, on: z.boolean() }),
+  callScreenRequest: z.object({ callId }),
+  callVideoAnswer: z.object({ callId, allow: z.boolean() }),
+  callScreenAnswer: z.object({ callId, userId: id, allow: z.boolean() }),
   appState: z.object({ active: z.boolean() }),
   tapOpen: z.object({ fields: tapFields }),
   tapRequest: z.object({ to: id, fields: tapFields }),
@@ -273,6 +276,12 @@ export function initializeSocket(server: HttpServer): IoServer {
     handle('gcall:reaction', schemas.callReaction, async (payload) => groupCalls.relayGroupReaction(userId, payload.callId, payload.emoji));
     handle('call:screen', schemas.callScreen, async (payload) => calls.relayCallScreen(userId, payload.callId, payload.on));
     handle('gcall:screen', schemas.callScreen, async (payload) => groupCalls.relayGroupScreen(userId, payload.callId, payload.on));
+    handle('call:videoRequest', schemas.callScreenRequest, async (payload) => calls.requestCallVideo(userId, payload.callId));
+    handle('call:videoAnswer', schemas.callVideoAnswer, async (payload) => calls.answerCallVideo(userId, payload.callId, payload.allow));
+    handle('call:screenRequest', schemas.callScreenRequest, async (payload) => calls.requestCallScreen(userId, payload.callId));
+    handle('gcall:screenRequest', schemas.callScreenRequest, async (payload) => groupCalls.requestGroupScreen(userId, payload.callId));
+    handle('call:screenAnswer', schemas.callScreenAnswer, async (payload) => calls.answerCallScreen(userId, payload.callId, payload.userId, payload.allow));
+    handle('gcall:screenAnswer', schemas.callScreenAnswer, async (payload) => groupCalls.answerGroupScreen(userId, payload.callId, payload.userId, payload.allow));
     handle('call:captions', schemas.callCaptions, (payload) => calls.relayCaptionsWanted(userId, payload.callId, payload.on));
     handle('call:caption', schemas.callCaption, (payload) => calls.relayCaption(userId, payload));
 

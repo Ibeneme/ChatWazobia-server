@@ -26,6 +26,12 @@ interface LiveCall {
   recorded: Promise<unknown>;
   /** Last sign of life from each side's app during the call (heartbeats, signals, media changes). */
   alive: Map<string, number>;
+  /** Who is sharing their screen now. One at a time, so two screens never clash. */
+  screenSharer: string | null;
+  /** The callee may share once the caller has allowed it (for that one share). */
+  screenAllowed: Set<string>;
+  /** Who asked to turn this voice call into a video call, waiting for the other person's answer. */
+  videoAsker: string | null;
 }
 
 /** A connected call whose app has sent heartbeats but gone quiet this long has broken. */
@@ -154,6 +160,9 @@ export async function initiateCall(callerId: string, payload: { callId: string; 
     ringTimer: null,
     recorded: Promise.resolve(),
     alive: new Map(),
+    screenSharer: null,
+    screenAllowed: new Set(),
+    videoAsker: null,
   };
   call.ringTimer = setTimeout(() => void finish(call, 'missed', 'missed'), RING_TIMEOUT_MS);
   live.set(call.callId, call);
@@ -477,10 +486,61 @@ export async function captionToken(userId: string, callId: string): Promise<Capt
   return withCredits(userId, 'captions', () => createCaptionSecret());
 }
 
+/**
+ * I want to share my screen. The caller shares straight away; the person called asks the caller
+ * first, who gets an Allow / Decline prompt. Only one screen at a time.
+ */
+export function requestCallScreen(userId: string, callId: string): { status: 'granted' | 'asked' } {
+  const call = requireParticipant(callId, userId);
+  if (call.status !== 'active') throw badRequest('CALL_NOT_FOUND', 'The call is not connected yet.');
+  if (call.type !== 'video') throw badRequest('VALIDATION_ERROR', 'Screens are shared on video calls only.');
+  if (call.screenSharer && call.screenSharer !== userId) throw badRequest('SCREEN_BUSY', 'Someone else is sharing their screen.');
+  if (userId === call.callerId || call.screenAllowed.has(userId)) return { status: 'granted' };
+  emitToUser(call.callerId, 'call:screenAsk', { callId, userId });
+  return { status: 'asked' };
+}
+
+/** The caller allows or declines a share request. */
+export function answerCallScreen(userId: string, callId: string, requesterId: string, allow: boolean): void {
+  const call = requireParticipant(callId, userId);
+  if (userId !== call.callerId) throw forbidden('Only the person who started the call can allow screen sharing.');
+  if (requesterId !== call.calleeId) return;
+  if (allow) call.screenAllowed.add(requesterId);
+  emitToUser(requesterId, 'call:screenAnswer', { callId, allow });
+}
+
+/** I want this voice call to become a video call: the other person is asked to accept or decline. */
+export function requestCallVideo(userId: string, callId: string): void {
+  const call = requireParticipant(callId, userId);
+  if (call.status !== 'active') throw badRequest('CALL_NOT_FOUND', 'The call is not connected yet.');
+  if (call.type === 'video') return;
+  call.videoAsker = userId;
+  emitToUser(otherParty(call, userId), 'call:videoAsk', { callId, userId });
+}
+
+/** The other person accepts or declines the switch to video. */
+export function answerCallVideo(userId: string, callId: string, allow: boolean): void {
+  const call = requireParticipant(callId, userId);
+  const asker = call.videoAsker;
+  if (!asker || asker === userId) return;
+  call.videoAsker = null;
+  if (allow) call.type = 'video';
+  emitToUser(asker, 'call:videoAnswer', { callId, allow });
+}
+
 /** I started or stopped sharing my screen: the other person shows it full screen. */
 export function relayCallScreen(userId: string, callId: string, on: boolean): void {
   const call = requireParticipant(callId, userId);
   if (call.status !== 'active') return;
+  if (on) {
+    if (userId !== call.callerId && !call.screenAllowed.has(userId)) throw forbidden('The caller has not allowed you to share your screen.');
+    if (call.screenSharer && call.screenSharer !== userId) throw badRequest('SCREEN_BUSY', 'Someone else is sharing their screen.');
+    call.screenSharer = userId;
+  } else {
+    if (call.screenSharer === userId) call.screenSharer = null;
+    // An approval covers one share; sharing again asks again.
+    call.screenAllowed.delete(userId);
+  }
   emitToUser(otherParty(call, userId), 'call:screen', { callId, userId, on });
 }
 

@@ -27,6 +27,10 @@ interface GroupCall {
   allowed: Set<string>;
   startedAt: Date;
   ringTimer: NodeJS.Timeout | null;
+  /** Who is sharing their screen now. One at a time, so two screens never clash. */
+  screenSharer: string | null;
+  /** People the host has allowed to share (for one share each). */
+  screenAllowed: Set<string>;
 }
 
 /** Live group calls by call id. One call per group at a time. */
@@ -118,6 +122,8 @@ export async function startGroupCall(
     allowed: new Set(),
     startedAt: new Date(),
     ringTimer: null,
+    screenSharer: null,
+    screenAllowed: new Set(),
   };
   live.set(call.callId, call);
   call.ringTimer = setTimeout(() => {
@@ -186,6 +192,8 @@ export async function startConference(
     allowed: new Set([userId, partner, ...invited]),
     startedAt: new Date(),
     ringTimer: null,
+    screenSharer: null,
+    screenAllowed: new Set(),
   };
   live.set(call.callId, call);
   call.ringTimer = setTimeout(() => {
@@ -268,6 +276,12 @@ export function leaveGroupCall(userId: string, callId: string): void {
   const call = live.get(callId);
   if (!call || !call.joined.delete(userId)) return;
   emitToUsers([...call.joined], 'gcall:left', { callId, userId });
+  // Someone who leaves while sharing stops sharing for everyone.
+  call.screenAllowed.delete(userId);
+  if (call.screenSharer === userId) {
+    call.screenSharer = null;
+    emitToUsers([...call.joined], 'gcall:screen', { callId, userId, on: false });
+  }
   // Nobody to talk to: end it, unless people are still being rung for someone who stayed.
   if (call.joined.size === 0 || (call.joined.size === 1 && call.ringing.size === 0)) end(call);
   else void broadcastState(call, call.groupId);
@@ -292,9 +306,42 @@ export function relayGroupMedia(userId: string, callId: string, muted: boolean, 
   emitToUsers([...call.joined].filter((id) => id !== userId), 'gcall:media', { callId, userId, muted, cameraOff });
 }
 
+/** Who approves screen sharing: the host, or if the host has left, whoever has been in the call longest. */
+function screenApprover(call: GroupCall): string | null {
+  return call.joined.has(call.hostId) ? call.hostId : ([...call.joined][0] ?? null);
+}
+
+/** I want to share my screen: the host shares straight away, anyone else asks the host first. */
+export function requestGroupScreen(userId: string, callId: string): { status: 'granted' | 'asked' } {
+  const call = requireJoined(userId, callId);
+  if (call.type !== 'video') throw badRequest('VALIDATION_ERROR', 'Screens are shared on video calls only.');
+  if (call.screenSharer && call.screenSharer !== userId) throw badRequest('SCREEN_BUSY', 'Someone else is sharing their screen.');
+  const approver = screenApprover(call);
+  if (userId === approver || call.screenAllowed.has(userId)) return { status: 'granted' };
+  if (approver) emitToUser(approver, 'gcall:screenAsk', { callId, userId });
+  return { status: 'asked' };
+}
+
+/** The host allows or declines someone's share request. */
+export function answerGroupScreen(userId: string, callId: string, requesterId: string, allow: boolean): void {
+  const call = requireJoined(userId, callId);
+  if (userId !== screenApprover(call)) throw forbidden('Only the person who started the call can allow screen sharing.');
+  if (!call.joined.has(requesterId)) return;
+  if (allow) call.screenAllowed.add(requesterId);
+  emitToUser(requesterId, 'gcall:screenAnswer', { callId, allow });
+}
+
 /** Someone in a group call started or stopped sharing their screen. */
 export function relayGroupScreen(userId: string, callId: string, on: boolean): void {
   const call = requireJoined(userId, callId);
+  if (on) {
+    if (userId !== screenApprover(call) && !call.screenAllowed.has(userId)) throw forbidden('The host has not allowed you to share your screen.');
+    if (call.screenSharer && call.screenSharer !== userId) throw badRequest('SCREEN_BUSY', 'Someone else is sharing their screen.');
+    call.screenSharer = userId;
+  } else {
+    if (call.screenSharer === userId) call.screenSharer = null;
+    call.screenAllowed.delete(userId);
+  }
   emitToUsers([...call.joined].filter((id) => id !== userId), 'gcall:screen', { callId, userId, on });
 }
 

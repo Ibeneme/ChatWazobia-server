@@ -48,6 +48,7 @@ export type ErrorCode =
   | 'AI_FAILED'
   | 'CALL_NOT_FOUND'
   | 'CALL_BUSY'
+  | 'SCREEN_BUSY'
   | 'CALL_UNAVAILABLE'
   | 'CALL_FULL'
   | 'DAILY_LIMIT_REACHED'
@@ -632,6 +633,12 @@ export interface ClientToServerEvents {
   'gcall:reaction': (payload: { callId: string; emoji: string }, ack?: (result: Ack<void>) => void) => void;
   'call:screen': (payload: { callId: string; on: boolean }, ack?: (result: Ack<void>) => void) => void;
   'gcall:screen': (payload: { callId: string; on: boolean }, ack?: (result: Ack<void>) => void) => void;
+  'call:videoRequest': (payload: { callId: string }, ack?: (result: Ack<void>) => void) => void;
+  'call:videoAnswer': (payload: { callId: string; allow: boolean }, ack?: (result: Ack<void>) => void) => void;
+  'call:screenRequest': (payload: { callId: string }, ack?: (result: Ack<{ status: 'granted' | 'asked' }>) => void) => void;
+  'gcall:screenRequest': (payload: { callId: string }, ack?: (result: Ack<{ status: 'granted' | 'asked' }>) => void) => void;
+  'call:screenAnswer': (payload: { callId: string; userId: string; allow: boolean }, ack?: (result: Ack<void>) => void) => void;
+  'gcall:screenAnswer': (payload: { callId: string; userId: string; allow: boolean }, ack?: (result: Ack<void>) => void) => void;
   'gcall:current': (payload: { groupId: string }, ack?: AckFn<GroupCallSession | null>) => void;
   'call:reject': (payload: { callId: string }) => void;
   'call:cancel': (payload: { callId: string }) => void;
@@ -759,6 +766,12 @@ export interface ServerToClientEvents {
   'gcall:reaction': (payload: { callId: string; userId: string; emoji: string }) => void;
   'call:screen': (payload: { callId: string; userId: string; on: boolean }) => void;
   'gcall:screen': (payload: { callId: string; userId: string; on: boolean }) => void;
+  'call:screenAsk': (payload: { callId: string; userId: string }) => void;
+  'call:videoAsk': (payload: { callId: string; userId: string }) => void;
+  'call:videoAnswer': (payload: { callId: string; allow: boolean }) => void;
+  'gcall:screenAsk': (payload: { callId: string; userId: string }) => void;
+  'call:screenAnswer': (payload: { callId: string; allow: boolean }) => void;
+  'gcall:screenAnswer': (payload: { callId: string; allow: boolean }) => void;
   /** Stop ringing for this call (answered elsewhere, declined, timed out, or ended). */
   'gcall:stopRinging': (payload: { callId: string }) => void;
   /** The person I'm on a one-to-one call with turned it into a conference: move across. */

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import { api, connect, send, signIn, startServer, type Client, type TestServer } from './harness';
-import type { AuthSession, Conversation, Message, User } from '../src/types/shared';
+import type { Ack, AuthSession, Conversation, Message, User } from '../src/types/shared';
 
 let server: TestServer;
 let call: ReturnType<typeof api>;
@@ -254,5 +254,52 @@ describe('screen capture notices', () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.deepEqual([...alerted].sort(), ['bayo', 'chidi']);
     assert.deepEqual([...noticed].sort(), ['bayo', 'chidi']);
+  });
+});
+
+describe('calls: switching to video and sharing a screen', () => {
+  const ask = <T,>(socket: Client, event: string, payload: object) =>
+    new Promise<Ack<T>>((resolve) => (socket.emit as (e: string, p: object, a: (r: Ack<T>) => void) => void)(event, payload, resolve));
+  const next = <T,>(socket: Client, event: string) => new Promise<T>((resolve) => (socket.once as (e: string, l: (p: T) => void) => void)(event, resolve));
+
+  test('video needs the other person to accept, and only the caller shares without asking', async () => {
+    const { bayo, adaSocket, bayoSocket } = await pair();
+    const callId = crypto.randomUUID();
+    const rung = next(bayoSocket, 'call:incoming');
+    assert.ok((await ask(adaSocket, 'call:initiate', { callId, calleeId: bayo.user._id, type: 'audio' })).ok);
+    await rung;
+    assert.ok((await ask(bayoSocket, 'call:accept', { callId })).ok);
+
+    // A voice call shares no screens.
+    const early = await ask<{ status: string }>(adaSocket, 'call:screenRequest', { callId });
+    assert.equal(early.ok, false);
+
+    // Ada asks for video; Bayo is asked and accepts; Ada hears yes.
+    const asked = next<{ userId: string }>(bayoSocket, 'call:videoAsk');
+    const answered = next<{ allow: boolean }>(adaSocket, 'call:videoAnswer');
+    assert.ok((await ask(adaSocket, 'call:videoRequest', { callId })).ok);
+    await asked;
+    assert.ok((await ask(bayoSocket, 'call:videoAnswer', { callId, allow: true })).ok);
+    assert.equal((await answered).allow, true);
+
+    // The caller shares straight away.
+    const mine = await ask<{ status: string }>(adaSocket, 'call:screenRequest', { callId });
+    assert.ok(mine.ok && mine.data.status === 'granted');
+
+    // Bayo must ask; he cannot simply start.
+    assert.equal((await ask(bayoSocket, 'call:screen', { callId, on: true })).ok, false);
+    const prompt = next<{ userId: string }>(adaSocket, 'call:screenAsk');
+    const his = await ask<{ status: string }>(bayoSocket, 'call:screenRequest', { callId });
+    assert.ok(his.ok && his.data.status === 'asked');
+    assert.equal((await prompt).userId, bayo.user._id);
+    const allowed = next<{ allow: boolean }>(bayoSocket, 'call:screenAnswer');
+    assert.ok((await ask(adaSocket, 'call:screenAnswer', { callId, userId: bayo.user._id, allow: true })).ok);
+    assert.equal((await allowed).allow, true);
+    assert.ok((await ask(bayoSocket, 'call:screen', { callId, on: true })).ok);
+
+    // One screen at a time.
+    const busy = await ask(adaSocket, 'call:screenRequest', { callId });
+    assert.equal(busy.ok, false);
+    assert.ok((await ask(adaSocket, 'call:end', { callId })).ok);
   });
 });
