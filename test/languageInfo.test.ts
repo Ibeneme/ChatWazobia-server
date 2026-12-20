@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { PINNED_PEOPLE, withPinnedPeople } from '../src/services/languageInfo';
+import { PINNED_PEOPLE, withPinnedPeople } from '../src/config/pinnedPeople';
 
 test('Chris Oyakhilome leads the Esan list even when the AI puts him later', () => {
   const people = withPinnedPeople('ish', [
