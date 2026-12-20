@@ -118,6 +118,8 @@ export interface User {
   pinnedCallPeers: string[];
   /** People starred in the call log. */
   favouriteCallPeers: string[];
+  /** People to chat with or call at once in an emergency, in my order (at most 5). */
+  emergencyContacts: string[];
   /** Hidden chats open only with my secret phrase. */
   hasHiddenPhrase: boolean;
   hiddenChatCount: number;

@@ -31,6 +31,7 @@ const chatId = z.string().regex(/^(?:[a-f0-9]{48}|g[a-f0-9]{24})$/);
 const peerId = z.string().regex(/^[a-f0-9]{24}$/);
 const MAX_PINNED = 5;
 const MAX_FAVOURITES = 100;
+const MAX_EMERGENCY = 5;
 const updateSchema = z
   .object({
     username: z.string().trim().min(3).max(40).optional(),
@@ -46,6 +47,7 @@ const updateSchema = z
     favouriteChats: z.array(chatId).max(MAX_FAVOURITES).optional(),
     pinnedCallPeers: z.array(peerId).max(MAX_PINNED).optional(),
     favouriteCallPeers: z.array(peerId).max(MAX_FAVOURITES).optional(),
+    emergencyContacts: z.array(peerId).max(MAX_EMERGENCY).optional(),
   })
   .refine((body) => Object.values(body).some((value) => value !== undefined), 'Nothing to update');
 
@@ -179,6 +181,10 @@ router.put(
     if (body.favouriteChats !== undefined) user.favouriteChats = [...new Set(body.favouriteChats)];
     if (body.pinnedCallPeers !== undefined) user.pinnedCallPeers = [...new Set(body.pinnedCallPeers)];
     if (body.favouriteCallPeers !== undefined) user.favouriteCallPeers = [...new Set(body.favouriteCallPeers)];
+    if (body.emergencyContacts !== undefined) {
+      const mine = user._id.toString();
+      user.emergencyContacts = [...new Set(body.emergencyContacts)].filter((id) => id !== mine);
+    }
     if (body.handle !== undefined) {
       const handle = normalizeHandle(body.handle);
       if (!handle) throw badRequest('HANDLE_INVALID', 'Use 3–20 letters, numbers or underscores.');

@@ -32,6 +32,8 @@ export interface IUser {
   pinnedCallPeers: string[];
   /** People starred in my call log, for its Favourites tab. */
   favouriteCallPeers: string[];
+  /** People to reach at once in an emergency (user ids), in my order. */
+  emergencyContacts: string[];
   /** Chats whose message notifications are off, until when. */
   mutedChats: Map<string, Date>;
   /** Chats I deleted for myself: messages up to this moment stay hidden for me. */
@@ -76,6 +78,7 @@ const userSchema = new Schema<IUser>(
     favouriteChats: { type: [String], default: [] },
     pinnedCallPeers: { type: [String], default: [] },
     favouriteCallPeers: { type: [String], default: [] },
+    emergencyContacts: { type: [String], default: [] },
     mutedChats: { type: Map, of: Date, default: {} },
     clearedChats: { type: Map, of: Date, default: {} },
     hiddenChats: { type: Map, of: Date, default: {} },
@@ -125,6 +128,7 @@ export function toUserDto(user: UserDoc | (IUser & { _id: unknown })): UserDto {
     hasHiddenPhrase: Boolean(user.hasHiddenPhrase),
     hiddenChatCount: user.hiddenChats ? (user.hiddenChats instanceof Map ? user.hiddenChats.size : Object.keys(user.hiddenChats).length) : 0,
     favouriteCallPeers: user.favouriteCallPeers ?? [],
+    emergencyContacts: user.emergencyContacts ?? [],
     mutedChats: mutedUntil(user.mutedChats),
     lastSeen: user.lastSeen ? user.lastSeen.toISOString() : null,
     createdAt: user.createdAt ? user.createdAt.toISOString() : fallback,
