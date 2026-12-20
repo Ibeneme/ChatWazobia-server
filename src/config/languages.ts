@@ -334,7 +334,7 @@ export const LANGUAGES: readonly LanguageOption[] = [
 
 /** The countries or areas each language is spoken in, for the picker's flag filters. */
 const REGIONS: Record<string, string[]> = {
-  'en': ['GLOBAL', 'NG', 'GH', 'ZA', 'CM', 'KE', 'UG', 'TZ'],
+  'en': ['GLOBAL', 'GH', 'ZA', 'CM', 'KE', 'UG', 'TZ'],
   'fr': ['GLOBAL', 'CM', 'BJ', 'SN', 'NE', 'CD'],
   'es': ['GLOBAL'],
   'de': ['GLOBAL'],
