@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { atLeast } from '../utils/appVersion';
 import { PushTokenModel } from '../models/PushToken';
 import { UserModel } from '../models/User';
 import type { AppLanguage, PushData } from '../types/shared';
@@ -10,9 +11,9 @@ const TOKEN_PATTERN = /^Expo(nent)?PushToken\[[^\]]{10,200}\]$/;
 
 export const isExpoPushToken = (token: string) => TOKEN_PATTERN.test(token);
 
-export async function registerPushToken(userId: string, token: string, platform: 'ios' | 'android'): Promise<void> {
+export async function registerPushToken(userId: string, token: string, platform: 'ios' | 'android', appVersion: string | null = null): Promise<void> {
   // A device that changes hands (sign out, sign in as someone else) moves its token to the new user.
-  await PushTokenModel.updateOne({ token }, { userId, token, platform }, { upsert: true });
+  await PushTokenModel.updateOne({ token }, { userId, token, platform, appVersion }, { upsert: true });
 }
 
 export async function removePushToken(userId: string, token: string): Promise<void> {
@@ -215,10 +216,12 @@ interface ExpoTicket {
  * Sends a push to every device of `userId` unless the app is open on screen there, where the
  * live connection already shows it. Never throws: a failed push must not break the action.
  */
-export async function pushToUser(userId: string, build: (language: AppLanguage) => PushContent, options: { evenIfOpen?: boolean } = {}): Promise<void> {
+/** `minAppVersion`: only devices on that app version or newer (for pushes that open a newer screen). */
+export async function pushToUser(userId: string, build: (language: AppLanguage) => PushContent, options: { evenIfOpen?: boolean; minAppVersion?: string } = {}): Promise<void> {
   try {
     if (!options.evenIfOpen && isForeground(userId)) return;
-    const tokens = await PushTokenModel.find({ userId });
+    const all = await PushTokenModel.find({ userId });
+    const tokens = options.minAppVersion ? all.filter((entry) => atLeast(entry.appVersion, options.minAppVersion!)) : all;
     if (tokens.length === 0) return;
     const user = await UserModel.findById(userId).select('language');
     const content = build(user?.language ?? 'en');

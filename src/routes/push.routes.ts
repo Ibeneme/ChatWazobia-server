@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { appVersionOf } from '../utils/appVersion';
 import { z } from 'zod';
 import { authenticate, userIdOf } from '../middleware/auth';
 import { parseBody } from '../middleware/validate';
@@ -14,7 +15,7 @@ router.post(
   '/token',
   asyncHandler(async (req, res) => {
     const body = parseBody(req, tokenSchema.extend({ platform: z.enum(['ios', 'android']) }));
-    await registerPushToken(userIdOf(req), body.token, body.platform);
+    await registerPushToken(userIdOf(req), body.token, body.platform, appVersionOf(req));
     sendSuccess(res, 'Push token saved');
   }),
 );

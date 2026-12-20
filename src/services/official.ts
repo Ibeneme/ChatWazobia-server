@@ -6,6 +6,7 @@ import { PushTokenModel } from '../models/PushToken';
 import { UserModel } from '../models/User';
 import { emitToAll, emitToUsers } from '../socket/hub';
 import type { OfficialMessage, OfficialSettings, OfficialSummary } from '../types/shared';
+import { FEATURE_VERSIONS } from '../utils/appVersion';
 import { badRequest, notFound } from '../utils/errors';
 import { pushToUser } from './push';
 
@@ -96,7 +97,7 @@ export async function sendOfficial(adminId: string, text: string): Promise<{ mes
   for (let index = 0; index < ids.length; index += 25) {
     await Promise.all(
       ids.slice(index, index + 25).map((userId) =>
-        pushToUser(userId, () => ({ title: OFFICIAL_NAME, body: clean.slice(0, 160), data: { kind: 'announcement', route: '/official' }, channelId: 'updates' }), { evenIfOpen: true }),
+        pushToUser(userId, () => ({ title: OFFICIAL_NAME, body: clean.slice(0, 160), data: { kind: 'announcement', route: '/official' }, channelId: 'updates' }), { evenIfOpen: true, minAppVersion: FEATURE_VERSIONS.official }),
       ),
     );
     reached += Math.min(25, ids.length - index);

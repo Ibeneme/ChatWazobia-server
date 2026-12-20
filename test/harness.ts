@@ -37,8 +37,11 @@ export async function startServer(): Promise<TestServer> {
 }
 
 export function api(base: string) {
-  return async function call<T>(method: string, path: string, options: { token?: string; body?: unknown } = {}) {
+  // Tests act as the current app unless they pass another version (null: a build before 1.2.0).
+  return async function call<T>(method: string, path: string, options: { token?: string; body?: unknown; appVersion?: string | null } = {}) {
     const headers: Record<string, string> = {};
+    const version = options.appVersion === undefined ? '1.2.0' : options.appVersion;
+    if (version) headers['X-App-Version'] = version;
     if (options.token) headers.Authorization = `Bearer ${options.token}`;
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetch(`${base}${path}`, {
