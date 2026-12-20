@@ -86,6 +86,7 @@ const schema = z.object({
   ADMIN_REGISTRATION_KEY: optional,
   /** Comma-separated admin emails; defaults to the two in config/admins.ts. */
   ADMIN_EMAILS: optional,
+  DELETED_READER_EMAILS: optional,
 });
 
 const parsed = schema.safeParse(process.env);

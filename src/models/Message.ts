@@ -33,6 +33,8 @@ export interface IMessage {
   deletedAt?: Date | null;
   /** A deleted text message's words, kept for its sender to edit and resend within an hour. */
   deletedText?: string | null;
+  /** The words a deleted message had, kept for accounts allowed to read deleted messages. */
+  keptText?: string | null;
   replyTrue: boolean;
   /** Set on a copy of a team message announced to its parent group. */
   fromTeam: { groupId: string; name: string } | null;
@@ -100,6 +102,7 @@ const messageSchema = new Schema<IMessage>(
     deleteTrue: { type: Boolean, default: false },
     deletedAt: { type: Date, default: null },
     deletedText: { type: String, default: null },
+    keptText: { type: String, default: null },
     replyTrue: { type: Boolean, default: false },
     fromTeam: { type: new Schema({ groupId: String, name: String }, { _id: false }), default: null },
     forwarded: { type: Boolean, default: false },
@@ -166,7 +169,7 @@ function normalizeTranslations(value: unknown): Record<string, MessageTranslatio
 /** A sender can take back a deleted text message, to edit and resend it, for this long. */
 export const RECALL_WINDOW_MS = 60 * 60 * 1000;
 
-export function toMessageDto(message: MessageDoc | (IMessage & { _id: unknown })): MessageDto {
+export function toMessageDto(message: MessageDoc | (IMessage & { _id: unknown }), options: { revealDeleted?: boolean } = {}): MessageDto {
   const createdAt = message.createdAt ?? new Date();
   const status = STATUSES.includes(message.status as MessageStatus) ? (message.status as MessageStatus) : 'delivered';
   const deleted = Boolean(message.deleteTrue);
@@ -216,6 +219,26 @@ export function toMessageDto(message: MessageDoc | (IMessage & { _id: unknown })
     // Only whether the sender may still take it back; the words themselves go out only to the sender, on request.
     recallUntil:
       deleted && message.deletedText && message.deletedAt ? new Date(message.deletedAt.getTime() + RECALL_WINDOW_MS).toISOString() : null,
+    deletedOriginal:
+      deleted && options.revealDeleted
+        ? {
+            text: message.keptText ?? message.deletedText ?? '',
+            media:
+              message.media && message.media.url
+                ? {
+                    url: message.media.url,
+                    path: message.media.path,
+                    mimeType: message.media.mimeType,
+                    size: message.media.size,
+                    durationMs: message.media.durationMs ?? null,
+                    waveform: message.media.waveform ?? [],
+                    width: message.media.width ?? null,
+                    height: message.media.height ?? null,
+                    posterUrl: message.media.posterUrl ?? null,
+                  }
+                : null,
+          }
+        : null,
     replyTrue: Boolean(message.replyTrue),
     viewOnce: sealed,
     openedBy: message.openedBy ?? [],

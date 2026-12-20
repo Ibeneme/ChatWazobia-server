@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { ConversationModel } from '../models/Conversation';
 import { GroupModel, groupChatId, groupIdOfChat, type GroupDoc } from '../models/Group';
 import { RECALL_WINDOW_MS, MessageModel, toMessageDto, type MessageDoc } from '../models/Message';
+import { deletedReaderEmails } from '../config/admins';
 import { CreditTransferModel } from '../models/CreditTransfer';
 import { ProProfileModel } from '../models/ProProfile';
 import { UploadModel } from '../models/Upload';
@@ -357,7 +358,8 @@ export async function getMessages(
   const cleared = await clearedAt(userId, messagesArrayID);
   if (cleared) filter.createdAt = { ...(filter.createdAt as object | undefined), $gt: cleared };
   const messages = await MessageModel.find(filter).sort({ createdAt: -1 }).limit(options.limit);
-  return messages.reverse().map(toMessageDto);
+  const revealDeleted = (await deletedReaderIds()).has(userId);
+  return messages.reverse().map((message) => toMessageDto(message, { revealDeleted }));
 }
 
 export type SharedKind = 'media' | 'voice' | 'links';
@@ -375,7 +377,7 @@ export async function getSharedMessages(
   if (options.kind === 'links') Object.assign(filter, { type: 'text', text: { $regex: /https?:\/\/\S+/i } });
   if (options.before) filter.createdAt = { $lt: options.before };
   const messages = await MessageModel.find(filter).sort({ createdAt: -1 }).limit(options.limit);
-  return messages.map(toMessageDto);
+  return messages.map((message) => toMessageDto(message));
 }
 
 async function findOwnedMessage(messageId: string, userId: string): Promise<MessageDoc> {
@@ -422,8 +424,32 @@ async function pushNewMessage(senderId: string, recipientId: string, message: Me
 
 function broadcastMessage(message: MessageDoc): Message {
   const dto = toMessageDto(message);
-  emitToUsers(participantsOf(message), 'newMessage', dto);
+  const people = participantsOf(message);
+  if (!message.deleteTrue) {
+    emitToUsers(people, 'newMessage', dto);
+    return dto;
+  }
+  // A deleted message: readers allowed to see deleted words get them; everyone else sees it deleted.
+  void deletedReadersAmong(people).then((readers) => {
+    const others = people.filter((id) => !readers.has(id));
+    emitToUsers(others, 'newMessage', dto);
+    if (readers.size) emitToUsers([...readers], 'newMessage', toMessageDto(message, { revealDeleted: true }));
+  });
   return dto;
+}
+
+/** Ids of accounts allowed to read deleted messages, looked up by email and kept for a few minutes. */
+let readerIds: { ids: Set<string>; at: number } | null = null;
+async function deletedReaderIds(): Promise<Set<string>> {
+  if (readerIds && Date.now() - readerIds.at < 5 * 60_000) return readerIds.ids;
+  const emails = [...deletedReaderEmails()];
+  const users = emails.length ? await UserModel.find({ email: { $in: emails } }).select('_id').lean() : [];
+  readerIds = { ids: new Set(users.map((user) => String(user._id))), at: Date.now() };
+  return readerIds.ids;
+}
+async function deletedReadersAmong(people: readonly string[]): Promise<Set<string>> {
+  const ids = await deletedReaderIds();
+  return new Set(people.filter((id) => ids.has(id)));
 }
 
 /** Plain text for a call log, for previews and older apps: "Missed voice call", "Video call · 4m 34s". */
@@ -746,6 +772,7 @@ export async function deleteMessage(userId: string, messageId: string): Promise<
   if (message.senderId !== userId) throw forbidden('You can only delete your own messages.');
   message.deleteTrue = true;
   message.deletedAt = new Date();
+  message.keptText = message.text || null;
   message.deletedText = message.type === 'text' && !message.callLog && !message.credits && !message.profileCard && !message.contactCard && !message.gameInvite ? message.text : null;
   message.text = '';
   message.reactions = [];

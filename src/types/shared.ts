@@ -262,6 +262,8 @@ export interface Message {
   deletedAt?: string | null;
   /** Until then its sender can take a deleted text message back to edit and resend. */
   recallUntil?: string | null;
+  /** A deleted message's original words and file, sent only to accounts allowed to read deleted messages. */
+  deletedOriginal?: { text: string; media: MessageMedia | null } | null;
   /** An invitation to an online game table; the text says the same for older apps and previews. */
   gameInvite: GameInvite | null;
   /** ChatWazobia Coins sent with this message; posted only by the server after a transfer. */

@@ -17,6 +17,7 @@ const TEST_ENV: Record<string, string> = {
   SMS_PROVIDER: 'console',
   EMAIL_USER: '',
   EMAIL_PASS: '',
+  DELETED_READER_EMAILS: 'reader@example.com',
   TEST_OTP: '424242',
   OPENAI_API_KEY: '',
   B2_KEY_ID: '',
