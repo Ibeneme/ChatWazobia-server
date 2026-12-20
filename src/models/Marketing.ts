@@ -55,14 +55,12 @@ export interface IAnnouncement {
   userIds: string[];
   sentBy: string | null;
   /** Set for daily-plan sends: `<YYYY-MM-DD>:<slotId>`. */
-  planKey: string | null;
+  planKey?: string | null;
   reached: number;
   createdAt: Date;
 }
 
-export const AnnouncementModel = model<IAnnouncement>(
-  'Announcement',
-  new Schema<IAnnouncement>(
+const announcementSchema = new Schema<IAnnouncement>(
     {
       title: { type: String, required: true },
       body: { type: String, required: true },
@@ -70,9 +68,24 @@ export const AnnouncementModel = model<IAnnouncement>(
       audience: { type: String, enum: ['all', 'selected'], required: true },
       userIds: { type: [String], default: [] },
       sentBy: { type: String, default: null },
-      planKey: { type: String, default: null, unique: true, sparse: true },
+      // Left out (not null) on hand-sent announcements: only daily-plan sends carry a key.
+      planKey: { type: String },
       reached: { type: Number, default: 0 },
     },
     { timestamps: true },
-  ),
 );
+/** One send per plan slot; hand-sent announcements have no key and never clash. */
+announcementSchema.index({ planKey: 1 }, { unique: true, name: 'planKey_auto_unique', partialFilterExpression: { planKey: { $type: 'string' } } });
+
+export const AnnouncementModel = model<IAnnouncement>('Announcement', announcementSchema);
+
+/**
+ * The first index counted every hand-sent announcement's null key as a value, so the second one
+ * failed with a duplicate key. Drop it, clear stored nulls, and build the partial index instead.
+ */
+export async function repairAnnouncementIndex(): Promise<void> {
+  const indexes = await AnnouncementModel.collection.indexes().catch(() => []);
+  if (indexes.some((index) => index.name === 'planKey_1')) await AnnouncementModel.collection.dropIndex('planKey_1');
+  await AnnouncementModel.updateMany({ planKey: null }, { $unset: { planKey: 1 } });
+  await AnnouncementModel.createIndexes();
+}

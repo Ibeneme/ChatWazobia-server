@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { env } from './env';
 import { logger } from '../utils/logger';
+import { repairAnnouncementIndex } from '../models/Marketing';
 
 let memoryServer: { stop: () => Promise<boolean> } | null = null;
 
@@ -21,6 +22,7 @@ export async function connectDatabase(): Promise<void> {
 
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 15_000 });
   logger.info('Connected to MongoDB');
+  await repairAnnouncementIndex().catch((error: unknown) => logger.error('Announcement index repair failed', error));
 }
 
 export async function disconnectDatabase(): Promise<void> {
