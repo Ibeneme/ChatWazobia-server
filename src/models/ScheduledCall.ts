@@ -16,6 +16,8 @@ export interface IScheduledCall {
   /** Reminders already sent: five minutes before, and at the time. */
   remindedSoon: boolean;
   remindedDue: boolean;
+  /** The code in the call's invite link; null until the organiser first shares it. */
+  inviteCode: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -34,8 +36,11 @@ const scheduledCallSchema = new Schema<IScheduledCall>(
     status: { type: String, enum: ['scheduled', 'cancelled'], default: 'scheduled' },
     remindedSoon: { type: Boolean, default: false },
     remindedDue: { type: Boolean, default: false },
+    inviteCode: { type: String, default: null },
   },
   { timestamps: true },
 );
+
+scheduledCallSchema.index({ inviteCode: 1 }, { unique: true, partialFilterExpression: { inviteCode: { $type: 'string' } } });
 
 export const ScheduledCallModel = model<IScheduledCall>('ScheduledCall', scheduledCallSchema);

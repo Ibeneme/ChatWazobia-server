@@ -1,8 +1,10 @@
+import { randomBytes } from 'crypto';
+
 import { ScheduledCallModel, type ScheduledCallDoc } from '../models/ScheduledCall';
 import { UserModel, type UserDoc } from '../models/User';
 import { emitToUser } from '../socket/hub';
 import { pushText, pushToUser } from './push';
-import type { ScheduleCallInput, ScheduledCall } from '../types/shared';
+import type { ScheduleCallInput, ScheduledCall, ScheduledCallInvite } from '../types/shared';
 import { badRequest, forbidden, notFound } from '../utils/errors';
 import { logger } from '../utils/logger';
 import { toPeer } from './chat';
@@ -86,6 +88,69 @@ export async function cancelScheduled(userId: string, id: string): Promise<void>
   for (const person of [call.organizerId, call.inviteeId]) {
     if (person) emitToUser(person, 'schedule:changed', { id, scheduledCall: null });
   }
+}
+
+/** The code in a scheduled call's invite link; only its organiser can share it. */
+export async function scheduledInviteCode(userId: string, id: string): Promise<string> {
+  const call = await ScheduledCallModel.findById(id).catch(() => null);
+  if (!call || call.status !== 'scheduled') throw notFound('NOT_FOUND', 'This scheduled call no longer exists.');
+  if (call.organizerId !== userId) throw forbidden('Only the person who booked the call can share it.');
+  if (!call.inviteCode) {
+    call.inviteCode = randomBytes(9).toString('base64url');
+    await call.save();
+  }
+  return call.inviteCode;
+}
+
+async function callByCode(code: string): Promise<ScheduledCallDoc> {
+  const call = /^[A-Za-z0-9_-]{8,32}$/.test(code) ? await ScheduledCallModel.findOne({ inviteCode: code }) : null;
+  if (!call) throw notFound('NOT_FOUND', 'This invite link is no longer valid.');
+  return call;
+}
+
+async function inviteDto(call: ScheduledCallDoc, viewerId: string): Promise<ScheduledCallInvite> {
+  const organizer = await UserModel.findById(call.organizerId);
+  return {
+    _id: String(call._id),
+    type: call.type,
+    at: call.at.toISOString(),
+    note: call.note,
+    // Anyone with the link sees this, so no phone number.
+    organizer: { ...toPeer(organizer, call.organizerId), phoneNumber: '' },
+    mine: call.organizerId === viewerId,
+    accepted: call.inviteeId === viewerId,
+    taken: Boolean(call.inviteeId && call.inviteeId !== viewerId && call.organizerId !== viewerId),
+    cancelled: call.status !== 'scheduled' || call.at.getTime() < Date.now() - LISTED_AFTER_MS,
+  };
+}
+
+export async function previewScheduledInvite(userId: string, code: string): Promise<ScheduledCallInvite> {
+  return inviteDto(await callByCode(code), userId);
+}
+
+/** Takes the invitation: the call shows in my calls and I'm reminded too. One person per call. */
+export async function acceptScheduledInvite(userId: string, code: string): Promise<ScheduledCall> {
+  const call = await callByCode(code);
+  if (call.status !== 'scheduled' || call.at.getTime() < Date.now() - LISTED_AFTER_MS) throw notFound('NOT_FOUND', 'This scheduled call no longer exists.');
+  if (call.organizerId === userId) throw badRequest('VALIDATION_ERROR', 'This is your own call.');
+  if (call.inviteeId && call.inviteeId !== userId) throw forbidden('Someone else already accepted this invitation.');
+  if (!call.inviteeId) {
+    // Claimed in one step, so two people opening the link at once can't both get it.
+    const claimed = await ScheduledCallModel.updateOne({ _id: call._id, inviteeId: null }, { inviteeId: userId });
+    if (claimed.modifiedCount === 0) throw forbidden('Someone else already accepted this invitation.');
+    call.inviteeId = userId;
+    const me = await UserModel.findById(userId).select('username');
+    emitToUser(call.organizerId, 'schedule:changed', { id: String(call._id), scheduledCall: await dtoFor(call, call.organizerId) });
+    void pushToUser(call.organizerId, (language) => ({
+      title: 'ChatWazobia',
+      body: pushText(language, 'scheduledAccepted', me?.username ?? ''),
+      data: { kind: 'scheduledCall', scheduledCallId: String(call._id) },
+      channelId: 'reminders',
+    }));
+  }
+  const mine = await dtoFor(call, userId);
+  emitToUser(userId, 'schedule:changed', { id: String(call._id), scheduledCall: mine });
+  return mine;
 }
 
 /** Sends the "starts in five minutes" and "starting now" reminders to everyone involved. */

@@ -1,12 +1,16 @@
+import { randomBytes } from 'crypto';
+
 import { ConversationModel } from '../models/Conversation';
 import { GroupModel, MAX_GROUP_MEMBERS, groupChatId, type GroupDoc, type GroupRole } from '../models/Group';
 import { MessageModel } from '../models/Message';
 import { UserModel } from '../models/User';
-import { emitToUsers } from '../socket/hub';
-import type { GroupDetail, GroupSummary } from '../types/shared';
+import { UserContactsModel } from '../models/UserContacts';
+import { emitToUser, emitToUsers } from '../socket/hub';
+import type { GroupDetail, GroupInvitation, GroupInvitePreview, GroupSummary } from '../types/shared';
 import { badRequest, forbidden, notFound } from '../utils/errors';
 import { handleRemovedFromGroup } from './groupCalls';
 import { notifyConversation, toPeer } from './chat';
+import { pushText, pushToUser } from './push';
 
 const RANK: Record<GroupRole, number> = { owner: 3, admin: 2, member: 1 };
 
@@ -71,6 +75,9 @@ export async function createGroup(
     const inParent = new Set(memberIds(parent));
     others = others.filter((id) => inParent.has(id));
   }
+  // In a new group (not a team), people whose setting asks first get an invitation instead.
+  const { direct, ask } = input.parentGroupId ? { direct: others, ask: [] as string[] } : await splitByPolicy(userId, others);
+  others = direct;
   if (others.length + 1 > MAX_GROUP_MEMBERS) throw badRequest('VALIDATION_ERROR', `A group can have up to ${MAX_GROUP_MEMBERS} members.`);
   const now = new Date();
   const group = await GroupModel.create({
@@ -79,8 +86,10 @@ export async function createGroup(
     parentGroupId: input.parentGroupId ?? null,
     createdBy: userId,
     members: [{ userId, role: 'owner', joinedAt: now }, ...others.map((id) => ({ userId: id, role: 'member' as const, joinedAt: now }))],
+    invites: ask.map((id) => ({ userId: id, invitedBy: userId, invitedAt: now })),
   });
   await syncConversation(group);
+  void tellInvited(group, ask, userId);
   if (group.parentGroupId) await tellParent(group.parentGroupId);
   return getGroup(userId, String(group._id));
 }
@@ -150,7 +159,7 @@ export async function updateGroup(userId: string, groupId: string, input: { name
  * Adds people. Admins add straight away; other members too, unless the group approves new members,
  * in which case their picks wait as requests for an admin. Returns how many were added and requested.
  */
-export async function addMembers(userId: string, groupId: string, ids: string[]): Promise<GroupDetail & { added: number; requested: number }> {
+export async function addMembers(userId: string, groupId: string, ids: string[]): Promise<GroupDetail & { added: number; requested: number; invited: number }> {
   const group = await loadGroup(groupId);
   const mine = requireRole(group, userId, 'member');
   let fresh = (await realUsers(ids, userId)).filter((id) => !memberIds(group).includes(id));
@@ -167,15 +176,19 @@ export async function addMembers(userId: string, groupId: string, ids: string[])
     group.requests.push(...asked.map((id) => ({ userId: id, requestedBy: userId, requestedAt: now })));
     await group.save();
     tellAdmins(group);
-    return { ...(await getGroup(userId, groupId)), added: 0, requested: asked.length };
+    return { ...(await getGroup(userId, groupId)), added: 0, requested: asked.length, invited: 0 };
   }
-  group.members.push(...fresh.map((id) => ({ userId: id, role: 'member' as const, joinedAt: now })));
-  // Anyone added directly no longer needs a request.
-  group.requests = group.requests.filter((request) => !fresh.includes(request.userId));
+  const { direct, ask } = group.parentGroupId ? { direct: fresh, ask: [] as string[] } : await splitByPolicy(userId, fresh);
+  const invited = addInvites(group, ask, userId, now);
+  group.members.push(...direct.map((id) => ({ userId: id, role: 'member' as const, joinedAt: now })));
+  // Anyone added directly no longer needs a request or an invitation.
+  group.requests = group.requests.filter((request) => !direct.includes(request.userId));
+  group.invites = group.invites.filter((invite) => !direct.includes(invite.userId));
   await group.save();
-  await syncConversation(group);
-  if (group.parentGroupId) await tellParent(group.parentGroupId);
-  return { ...(await getGroup(userId, groupId)), added: fresh.length, requested: 0 };
+  if (direct.length) await syncConversation(group);
+  void tellInvited(group, invited, userId);
+  if (group.parentGroupId && direct.length) await tellParent(group.parentGroupId);
+  return { ...(await getGroup(userId, groupId)), added: direct.length, requested: 0, invited: invited.length };
 }
 
 /** Lets the group's admins see new requests at once. */
@@ -189,8 +202,18 @@ export async function answerRequest(userId: string, groupId: string, targetId: s
   const group = await loadGroup(groupId);
   requireRole(group, userId, 'admin');
   if (!group.requests.some((request) => request.userId === targetId)) throw notFound('USER_NOT_FOUND', 'That request is no longer waiting.');
-  group.requests = group.requests.filter((request) => request.userId !== targetId);
-  const joining = accept && !memberIds(group).includes(targetId);
+  const request = group.requests.find((entry) => entry.userId === targetId)!;
+  group.requests = group.requests.filter((entry) => entry.userId !== targetId);
+  let joining = accept && !memberIds(group).includes(targetId);
+  // Added by a member (not asked by themselves through a link): their own setting still applies.
+  if (joining && !group.parentGroupId && request.requestedBy !== targetId) {
+    const { ask } = await splitByPolicy(request.requestedBy, [targetId]);
+    if (ask.length) {
+      joining = false;
+      const invited = addInvites(group, ask, request.requestedBy, new Date());
+      void tellInvited(group, invited, request.requestedBy);
+    }
+  }
   if (joining) {
     if (group.members.length + 1 > MAX_GROUP_MEMBERS) throw badRequest('VALIDATION_ERROR', `A group can have up to ${MAX_GROUP_MEMBERS} members.`);
     group.members.push({ userId: targetId, role: 'member', joinedAt: new Date() });
@@ -272,4 +295,154 @@ export async function joinTeam(userId: string, teamId: string): Promise<GroupDet
     await tellParent(team.parentGroupId);
   }
   return getGroup(userId, teamId);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Who can add me, invitations and invite links                               */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Splits people into those the adder may put in a group straight away and those whose setting
+ * ("contacts" when the adder isn't in their contacts, or "nobody") asks them first.
+ */
+export async function splitByPolicy(adderId: string, ids: string[]): Promise<{ direct: string[]; ask: string[] }> {
+  if (ids.length === 0) return { direct: [], ask: [] };
+  const users = await UserModel.find({ _id: { $in: ids } }).select('groupAdds');
+  const policy = new Map(users.map((user) => [String(user._id), user.groupAdds ?? 'everyone']));
+  const contactsOnly = ids.filter((id) => policy.get(id) === 'contacts');
+  let knowsAdder = new Set<string>();
+  if (contactsOnly.length) {
+    const books = await UserContactsModel.find({ userId: { $in: contactsOnly }, 'contacts.contactUserId': adderId }).select('userId');
+    knowsAdder = new Set(books.map((book) => String(book.userId)));
+  }
+  const direct: string[] = [];
+  const ask: string[] = [];
+  for (const id of ids) {
+    const setting = policy.get(id) ?? 'everyone';
+    if (setting === 'everyone' || (setting === 'contacts' && knowsAdder.has(id))) direct.push(id);
+    else ask.push(id);
+  }
+  return { direct, ask };
+}
+
+/** Records invitations for people not yet invited; returns who is newly invited. */
+function addInvites(group: GroupDoc, ids: string[], invitedBy: string, at: Date): string[] {
+  const waiting = new Set(group.invites.map((invite) => invite.userId));
+  const fresh = ids.filter((id) => !waiting.has(id) && !memberIds(group).includes(id));
+  group.invites.push(...fresh.map((id) => ({ userId: id, invitedBy, invitedAt: at })));
+  return fresh;
+}
+
+/** Tells newly invited people at once, and with a push if the app is closed. */
+async function tellInvited(group: GroupDoc, ids: string[], invitedBy: string): Promise<void> {
+  if (ids.length === 0) return;
+  const inviter = await UserModel.findById(invitedBy).select('username');
+  const name = inviter?.username ?? '';
+  for (const id of ids) {
+    emitToUser(id, 'groupInvitations');
+    void pushToUser(id, (language) => ({
+      title: group.name,
+      body: pushText(language, 'groupInvite', name),
+      data: { kind: 'announcement', route: '/groups/invitations' },
+      channelId: 'messages',
+      collapseId: `group-invite-${String(group._id)}`,
+    }));
+  }
+}
+
+/** A group as an invite shows it, with no phone numbers: anyone holding the link sees this. */
+async function previewOf(group: GroupDoc, userId: string): Promise<GroupInvitePreview> {
+  const sampleIds = group.members.slice(0, 5).map((member) => member.userId);
+  const users = await UserModel.find({ _id: { $in: sampleIds } });
+  const byId = new Map(users.map((user) => [String(user._id), user]));
+  return {
+    groupId: String(group._id),
+    messagesArrayID: groupChatId(String(group._id)),
+    name: group.name,
+    description: group.description,
+    avatarUrl: group.avatarUrl,
+    memberCount: group.members.length,
+    sample: sampleIds.map((id) => ({ ...toPeer(byId.get(id) ?? null, id), phoneNumber: '' })),
+    isMember: Boolean(roleOf(group, userId)),
+    needsApproval: Boolean(group.approveMembers),
+    requested: group.requests.some((request) => request.userId === userId),
+  };
+}
+
+async function groupByCode(code: string): Promise<GroupDoc> {
+  const group = /^[A-Za-z0-9_-]{8,32}$/.test(code) ? await GroupModel.findOne({ inviteCode: code }) : null;
+  if (!group) throw notFound('NOT_FOUND', 'This invite link is no longer valid.');
+  return group;
+}
+
+/** The group's invite link code; any member can share it, only admins can make a new one. */
+export async function groupInviteCode(userId: string, groupId: string, reset: boolean): Promise<string> {
+  const group = await loadGroup(groupId);
+  requireRole(group, userId, reset ? 'admin' : 'member');
+  if (group.parentGroupId) throw badRequest('VALIDATION_ERROR', 'Teams are joined from their group.');
+  if (!group.inviteCode || reset) {
+    group.inviteCode = randomBytes(9).toString('base64url');
+    await group.save();
+  }
+  return group.inviteCode!;
+}
+
+export async function previewInvite(userId: string, code: string): Promise<GroupInvitePreview> {
+  return previewOf(await groupByCode(code), userId);
+}
+
+/** Joins through a link: straight in, or as a request when the group approves new members. */
+export async function joinByInvite(userId: string, code: string): Promise<GroupInvitePreview & { status: 'joined' | 'requested' }> {
+  const group = await groupByCode(code);
+  if (roleOf(group, userId)) return { ...(await previewOf(group, userId)), status: 'joined' };
+  if (group.approveMembers) {
+    if (!group.requests.some((request) => request.userId === userId)) {
+      group.requests.push({ userId, requestedBy: userId, requestedAt: new Date() });
+      await group.save();
+      tellAdmins(group);
+    }
+    return { ...(await previewOf(group, userId)), status: 'requested' };
+  }
+  if (group.members.length + 1 > MAX_GROUP_MEMBERS) throw badRequest('VALIDATION_ERROR', `A group can have up to ${MAX_GROUP_MEMBERS} members.`);
+  group.members.push({ userId, role: 'member', joinedAt: new Date() });
+  group.invites = group.invites.filter((invite) => invite.userId !== userId);
+  await group.save();
+  await syncConversation(group);
+  return { ...(await previewOf(group, userId)), status: 'joined' };
+}
+
+/** Groups waiting for my yes, newest first. */
+export async function listInvitations(userId: string): Promise<GroupInvitation[]> {
+  const groups = await GroupModel.find({ 'invites.userId': userId }).limit(50);
+  const inviterIds = groups.map((group) => group.invites.find((invite) => invite.userId === userId)!.invitedBy);
+  const inviters = await UserModel.find({ _id: { $in: inviterIds } }).select('username');
+  const names = new Map(inviters.map((user) => [String(user._id), user.username ?? '']));
+  const list = await Promise.all(
+    groups.map(async (group) => {
+      const invite = group.invites.find((entry) => entry.userId === userId)!;
+      return {
+        group: await previewOf(group, userId),
+        invitedBy: { _id: invite.invitedBy, name: names.get(invite.invitedBy) ?? '' },
+        invitedAt: invite.invitedAt.toISOString(),
+      };
+    }),
+  );
+  return list.sort((a, b) => b.invitedAt.localeCompare(a.invitedAt));
+}
+
+/** Accepts (joins) or declines a group invitation. */
+export async function answerInvitation(userId: string, groupId: string, accept: boolean): Promise<GroupInvitePreview> {
+  const group = await loadGroup(groupId);
+  if (!group.invites.some((invite) => invite.userId === userId)) throw notFound('NOT_FOUND', 'This invitation is no longer waiting.');
+  group.invites = group.invites.filter((invite) => invite.userId !== userId);
+  const joining = accept && !roleOf(group, userId);
+  if (joining) {
+    if (group.members.length + 1 > MAX_GROUP_MEMBERS) throw badRequest('VALIDATION_ERROR', `A group can have up to ${MAX_GROUP_MEMBERS} members.`);
+    group.members.push({ userId, role: 'member', joinedAt: new Date() });
+    group.requests = group.requests.filter((request) => request.userId !== userId);
+  }
+  await group.save();
+  if (joining) await syncConversation(group);
+  emitToUser(userId, 'groupInvitations');
+  return previewOf(group, userId);
 }

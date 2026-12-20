@@ -122,6 +122,8 @@ export interface User {
   favouriteCallPeers: string[];
   /** People to chat with or call at once in an emergency, in my order (at most 5). */
   emergencyContacts: string[];
+  /** Who may add me to a group straight away; anyone else sends an invitation I accept or decline. */
+  groupAdds: GroupAddPolicy;
   /** Hidden chats open only with my secret phrase. */
   hasHiddenPhrase: boolean;
   hiddenChatCount: number;
@@ -761,6 +763,8 @@ export interface ServerToClientEvents {
   conversationRemoved: (payload: { messagesArrayID: string }) => void;
   /** A group's members, roles or teams changed. */
   groupUpdated: (payload: { groupId: string }) => void;
+  /** My group invitations changed (a new one, or one answered elsewhere). */
+  groupInvitations: () => void;
   typing: (payload: { groupId: string; userId: string; isTyping: boolean }) => void;
   /** Someone in this chat tried to screenshot or record it. */
   captureAttempt: (payload: { groupId: string; userId: string; name: string; kind: 'screenshot' | 'recording' }) => void;
@@ -838,6 +842,22 @@ export interface ScheduledCall {
   peer: ConversationPeer | null;
   contactName: string;
   contactPhone: string;
+}
+
+/** A scheduled call as its invite link shows it. */
+export interface ScheduledCallInvite {
+  _id: string;
+  type: CallType;
+  at: string;
+  note: string;
+  organizer: ConversationPeer;
+  /** I booked it. */
+  mine: boolean;
+  /** It is already in my calls. */
+  accepted: boolean;
+  /** Someone else already took this invitation. */
+  taken: boolean;
+  cancelled: boolean;
 }
 
 export interface ScheduleCallInput {
@@ -948,6 +968,33 @@ export interface GroupDetail extends GroupSummary {
   /** People waiting to join; only admins see them. */
   requests: GroupJoinRequest[];
   createdAt: string;
+}
+
+/** Who can add me to a group without asking: everyone, only people in my contacts, or nobody. */
+export type GroupAddPolicy = 'everyone' | 'contacts' | 'nobody';
+
+/** What an invite link or an invitation shows before you join. */
+export interface GroupInvitePreview {
+  groupId: string;
+  messagesArrayID: string;
+  name: string;
+  description: string;
+  avatarUrl: string | null;
+  memberCount: number;
+  /** A few members, for faces on the invite. */
+  sample: ConversationPeer[];
+  isMember: boolean;
+  /** Joining waits for an admin. */
+  needsApproval: boolean;
+  /** I already asked to join and am waiting. */
+  requested: boolean;
+}
+
+/** Someone wanted to add me to a group, but my setting asks me first. */
+export interface GroupInvitation {
+  group: GroupInvitePreview;
+  invitedBy: { _id: string; name: string };
+  invitedAt: string;
 }
 
 export interface GroupJoinRequest {

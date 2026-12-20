@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, userIdOf } from '../middleware/auth';
-import { parseBody, parseQuery } from '../middleware/validate';
+import { parseBody, parseParams, parseQuery } from '../middleware/validate';
 import { captionToken, hideCalls, iceServers, listCalls } from '../services/calls';
-import { cancelScheduled, listScheduled, scheduleCall } from '../services/schedule';
+import { acceptScheduledInvite, cancelScheduled, listScheduled, previewScheduledInvite, scheduleCall, scheduledInviteCode } from '../services/schedule';
 import { asyncHandler, sendSuccess } from '../utils/response';
 
 const router = Router();
@@ -55,6 +55,35 @@ router.post(
   asyncHandler(async (req, res) => {
     const scheduledCall = await scheduleCall(userIdOf(req), parseBody(req, scheduleSchema));
     sendSuccess(res, 'Call scheduled', { scheduledCall }, 201);
+  }),
+);
+
+const inviteCode = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{8,32}$/) });
+
+/** GET /api/calls/scheduled/invite/:code → what a scheduled call's invite link shows. */
+router.get(
+  '/scheduled/invite/:code',
+  asyncHandler(async (req, res) => {
+    const { code } = parseParams(req, inviteCode);
+    sendSuccess(res, 'Invite', { invite: await previewScheduledInvite(userIdOf(req), code) });
+  }),
+);
+
+/** POST /api/calls/scheduled/invite/:code/accept → adds the call to my calls. */
+router.post(
+  '/scheduled/invite/:code/accept',
+  asyncHandler(async (req, res) => {
+    const { code } = parseParams(req, inviteCode);
+    sendSuccess(res, 'Invitation accepted', { scheduledCall: await acceptScheduledInvite(userIdOf(req), code) });
+  }),
+);
+
+/** POST /api/calls/scheduled/:id/link → the call's invite link code (organiser only). */
+router.post(
+  '/scheduled/:id/link',
+  asyncHandler(async (req, res) => {
+    const { id } = parseParams(req, z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }));
+    sendSuccess(res, 'Invite link', { code: await scheduledInviteCode(userIdOf(req), id) });
   }),
 );
 

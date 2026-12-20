@@ -50,6 +50,7 @@ const updateSchema = z
     pinnedCallPeers: z.array(peerId).max(MAX_PINNED).optional(),
     favouriteCallPeers: z.array(peerId).max(MAX_FAVOURITES).optional(),
     emergencyContacts: z.array(peerId).max(MAX_EMERGENCY).optional(),
+    groupAdds: z.enum(['everyone', 'contacts', 'nobody']).optional(),
   })
   .refine((body) => Object.values(body).some((value) => value !== undefined), 'Nothing to update');
 
@@ -184,6 +185,7 @@ router.put(
     if (body.archivedChats !== undefined) user.archivedChats = [...new Set(body.archivedChats)];
     if (body.pinnedCallPeers !== undefined) user.pinnedCallPeers = [...new Set(body.pinnedCallPeers)];
     if (body.favouriteCallPeers !== undefined) user.favouriteCallPeers = [...new Set(body.favouriteCallPeers)];
+    if (body.groupAdds !== undefined) user.groupAdds = body.groupAdds;
     if (body.emergencyContacts !== undefined) {
       const mine = user._id.toString();
       user.emergencyContacts = [...new Set(body.emergencyContacts)].filter((id) => id !== mine);

@@ -23,11 +23,13 @@ export async function removeAllPushTokens(userId: string): Promise<void> {
   await PushTokenModel.deleteMany({ userId });
 }
 
-type Strings = Record<'voiceNote' | 'photo' | 'video' | 'viewOnce' | 'incomingAudio' | 'incomingVideo' | 'missedCall' | 'scheduledSoon' | 'scheduledNow' | 'warning' | 'answer' | 'decline' | 'callsChannel' | 'newMessage' | 'captureScreenshot' | 'captureRecording', string>;
+type Strings = Record<'voiceNote' | 'photo' | 'video' | 'viewOnce' | 'incomingAudio' | 'incomingVideo' | 'missedCall' | 'scheduledSoon' | 'scheduledNow' | 'warning' | 'answer' | 'decline' | 'callsChannel' | 'newMessage' | 'captureScreenshot' | 'captureRecording' | 'groupInvite' | 'scheduledAccepted', string>;
 
 /** Notification text in each app language; {name} is the other person. */
 const STRINGS: Record<AppLanguage, Strings> = {
   en: {
+    groupInvite: "{name} wants to add you to a group. Tap to accept or decline.",
+    scheduledAccepted: "{name} accepted your call invitation.",
     captureScreenshot: "{name} tried to take a screenshot of your chat.",
     captureRecording: "{name} tried to record your chat screen.",
     newMessage: 'New message',
@@ -46,6 +48,8 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Calls',
   },
   fr: {
+    groupInvite: "{name} veut vous ajouter à un groupe. Touchez pour accepter ou refuser.",
+    scheduledAccepted: "{name} a accepté votre invitation d’appel.",
     captureScreenshot: "{name} a tenté une capture d'écran de votre discussion.",
     captureRecording: "{name} a tenté d'enregistrer l'écran de votre discussion.",
     newMessage: 'Nouveau message',
@@ -64,6 +68,8 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Appels',
   },
   es: {
+    groupInvite: "{name} quiere añadirte a un grupo. Toca para aceptar o rechazar.",
+    scheduledAccepted: "{name} aceptó tu invitación a la llamada.",
     captureScreenshot: "{name} intentó hacer una captura de tu chat.",
     captureRecording: "{name} intentó grabar la pantalla de tu chat.",
     newMessage: 'Nuevo mensaje',
@@ -82,6 +88,8 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Llamadas',
   },
   de: {
+    groupInvite: "{name} möchte dich zu einer Gruppe hinzufügen. Tippe, um anzunehmen oder abzulehnen.",
+    scheduledAccepted: "{name} hat deine Anrufeinladung angenommen.",
     captureScreenshot: "{name} hat versucht, einen Screenshot eures Chats zu machen.",
     captureRecording: "{name} hat versucht, euren Chat aufzunehmen.",
     newMessage: 'Neue Nachricht',
@@ -100,6 +108,8 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Anrufe',
   },
   yo: {
+    groupInvite: "{name} fẹ́ fi ọ́ kún ẹgbẹ́ kan. Tẹ̀ láti gbà tàbí kọ̀.",
+    scheduledAccepted: "{name} ti gba ìpè tí o pè é sí.",
     captureScreenshot: "{name} gbìyànjú láti ya àwòrán ìjíròrò yín.",
     captureRecording: "{name} gbìyànjú láti gba ojú-ìbòjú ìjíròrò yín sílẹ̀.",
     newMessage: 'Ìfiránṣẹ́ tuntun',
@@ -118,6 +128,8 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Àwọn ìpè',
   },
   ig: {
+    groupInvite: "{name} chọrọ itinye gị n'otu. Pịa ka ịnabata ma ọ bụ jụ.",
+    scheduledAccepted: "{name} anabatala ọkpụkpọ oku i kpọrọ ya.",
     captureScreenshot: "{name} nwara iwere foto ihuenyo nke mkparịta ụka unu.",
     captureRecording: "{name} nwara idekọ ihuenyo mkparịta ụka unu.",
     newMessage: 'Ozi ọhụrụ',
@@ -136,6 +148,8 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Oku',
   },
   ha: {
+    groupInvite: "{name} na son saka ka cikin rukuni. Danna don karɓa ko ƙi.",
+    scheduledAccepted: "{name} ya karɓi gayyatar kiran ka.",
     captureScreenshot: "{name} ya yi ƙoƙarin ɗaukar hoton hirarku.",
     captureRecording: "{name} ya yi ƙoƙarin naɗar allon hirarku.",
     newMessage: 'Sabon saƙo',
@@ -154,6 +168,8 @@ const STRINGS: Record<AppLanguage, Strings> = {
     callsChannel: 'Kira',
   },
   pcm: {
+    groupInvite: "{name} wan add you to one group. Tap to accept or decline.",
+    scheduledAccepted: "{name} don accept your call invitation.",
     captureScreenshot: "{name} try screenshot una chat.",
     captureRecording: "{name} try record una chat screen.",
     newMessage: 'New message',

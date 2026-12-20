@@ -18,6 +18,13 @@ export interface IJoinRequest {
   requestedAt: Date;
 }
 
+/** Someone a member tried to add, whose setting asks them first. */
+export interface IGroupInvite {
+  userId: string;
+  invitedBy: string;
+  invitedAt: Date;
+}
+
 export interface IGroup {
   name: string;
   description: string;
@@ -28,6 +35,9 @@ export interface IGroup {
   /** When on, people added by members (not admins) wait for an admin to accept them. */
   approveMembers: boolean;
   requests: IJoinRequest[];
+  invites: IGroupInvite[];
+  /** The code in the group's invite link; null until someone first shares it. */
+  inviteCode: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,11 +64,18 @@ const groupSchema = new Schema<IGroup>(
       type: [new Schema<IJoinRequest>({ userId: { type: String, required: true }, requestedBy: { type: String, required: true }, requestedAt: { type: Date, default: Date.now } }, { _id: false })],
       default: [],
     },
+    invites: {
+      type: [new Schema<IGroupInvite>({ userId: { type: String, required: true }, invitedBy: { type: String, required: true }, invitedAt: { type: Date, default: Date.now } }, { _id: false })],
+      default: [],
+    },
+    inviteCode: { type: String, default: null },
   },
   { timestamps: true },
 );
 
 groupSchema.index({ 'members.userId': 1 });
+groupSchema.index({ 'invites.userId': 1 });
+groupSchema.index({ inviteCode: 1 }, { unique: true, partialFilterExpression: { inviteCode: { $type: 'string' } } });
 
 export type GroupDoc = HydratedDocument<IGroup>;
 export const GroupModel = model<IGroup>('Group', groupSchema);
