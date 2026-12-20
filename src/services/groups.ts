@@ -379,7 +379,6 @@ async function groupByCode(code: string): Promise<GroupDoc> {
 export async function groupInviteCode(userId: string, groupId: string, reset: boolean): Promise<string> {
   const group = await loadGroup(groupId);
   requireRole(group, userId, reset ? 'admin' : 'member');
-  if (group.parentGroupId) throw badRequest('VALIDATION_ERROR', 'Teams are joined from their group.');
   if (!group.inviteCode || reset) {
     group.inviteCode = randomBytes(9).toString('base64url');
     await group.save();
