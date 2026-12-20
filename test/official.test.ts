@@ -35,10 +35,6 @@ describe('official ChatWazobia AI chat', () => {
     const seenByTester = await call<OfficialSummary>('GET', '/api/official', { token: tester.accessToken });
     assert.equal(seenByTester.data?.visible, true);
     assert.equal(seenByTester.data?.unread, 1);
-    // An app before 1.2.0 never sees it, not even a tester's.
-    const oldApp = await call<OfficialSummary>('GET', '/api/official', { token: tester.accessToken, appVersion: null });
-    assert.equal(oldApp.data?.visible, false);
-    assert.equal((await call('GET', '/api/official/messages', { token: tester.accessToken, appVersion: '1.1.0' })).status, 404);
     const hidden = await call<OfficialSummary>('GET', '/api/official', { token: other.accessToken });
     assert.equal(hidden.data?.visible, false);
     assert.equal((await call('GET', '/api/official/messages', { token: other.accessToken })).status, 404);

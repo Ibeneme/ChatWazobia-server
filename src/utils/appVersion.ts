@@ -1,11 +1,5 @@
 import type { Request } from 'express';
 
-/** The first app version that shows each newer feature; older builds don't get it. */
-export const FEATURE_VERSIONS = {
-  official: '1.2.0',
-  groupInvitations: '1.2.0',
-} as const;
-
 const parts = (version: string) => version.split('.').map((part) => Number.parseInt(part, 10) || 0);
 
 /** true when `version` is `minimum` or newer. Builds before 1.2.0 sent no version: those are old. */

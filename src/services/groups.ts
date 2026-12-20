@@ -1,6 +1,5 @@
 import { randomBytes } from 'crypto';
 
-import { FEATURE_VERSIONS } from '../utils/appVersion';
 import { ConversationModel } from '../models/Conversation';
 import { GroupModel, MAX_GROUP_MEMBERS, groupChatId, type GroupDoc, type GroupRole } from '../models/Group';
 import { MessageModel } from '../models/Message';
@@ -347,7 +346,7 @@ async function tellInvited(group: GroupDoc, ids: string[], invitedBy: string): P
       data: { kind: 'announcement', route: '/groups/invitations' },
       channelId: 'messages',
       collapseId: `group-invite-${String(group._id)}`,
-    }), { minAppVersion: FEATURE_VERSIONS.groupInvitations });
+    }));
   }
 }
 
