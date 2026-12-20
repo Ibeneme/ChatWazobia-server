@@ -87,8 +87,9 @@ const schemas = {
   }),
   callMedia: z.object({ callId, muted: z.boolean(), cameraOff: z.boolean() }),
   // Only the reactions the app offers, so nothing else can be pushed onto someone's call screen.
-  callReaction: z.object({ callId, emoji: z.enum(['❤️', '😂', '👍', '👏', '🔥', '😮', '😢', '🙏']) }),
+  callReaction: z.object({ callId, emoji: z.enum(['❤️', '😂', '👍', '👏', '🔥']) }),
   callCaptions: z.object({ callId, on: z.boolean() }),
+  callScreen: z.object({ callId, on: z.boolean() }),
   appState: z.object({ active: z.boolean() }),
   tapOpen: z.object({ fields: tapFields }),
   tapRequest: z.object({ to: id, fields: tapFields }),
@@ -270,6 +271,8 @@ export function initializeSocket(server: HttpServer): IoServer {
 
     handle('call:reaction', schemas.callReaction, async (payload) => calls.relayCallReaction(userId, payload.callId, payload.emoji));
     handle('gcall:reaction', schemas.callReaction, async (payload) => groupCalls.relayGroupReaction(userId, payload.callId, payload.emoji));
+    handle('call:screen', schemas.callScreen, async (payload) => calls.relayCallScreen(userId, payload.callId, payload.on));
+    handle('gcall:screen', schemas.callScreen, async (payload) => groupCalls.relayGroupScreen(userId, payload.callId, payload.on));
     handle('call:captions', schemas.callCaptions, (payload) => calls.relayCaptionsWanted(userId, payload.callId, payload.on));
     handle('call:caption', schemas.callCaption, (payload) => calls.relayCaption(userId, payload));
 

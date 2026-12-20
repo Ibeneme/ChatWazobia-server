@@ -292,6 +292,12 @@ export function relayGroupMedia(userId: string, callId: string, muted: boolean, 
   emitToUsers([...call.joined].filter((id) => id !== userId), 'gcall:media', { callId, userId, muted, cameraOff });
 }
 
+/** Someone in a group call started or stopped sharing their screen. */
+export function relayGroupScreen(userId: string, callId: string, on: boolean): void {
+  const call = requireJoined(userId, callId);
+  emitToUsers([...call.joined].filter((id) => id !== userId), 'gcall:screen', { callId, userId, on });
+}
+
 /** A reaction during a group call, passed to everyone else who is in it. */
 export function relayGroupReaction(userId: string, callId: string, emoji: string): void {
   const call = requireJoined(userId, callId);

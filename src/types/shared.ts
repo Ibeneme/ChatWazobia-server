@@ -630,6 +630,8 @@ export interface ClientToServerEvents {
   'gcall:media': (payload: { callId: string; muted: boolean; cameraOff: boolean }) => void;
   'call:reaction': (payload: { callId: string; emoji: string }, ack?: (result: Ack<void>) => void) => void;
   'gcall:reaction': (payload: { callId: string; emoji: string }, ack?: (result: Ack<void>) => void) => void;
+  'call:screen': (payload: { callId: string; on: boolean }, ack?: (result: Ack<void>) => void) => void;
+  'gcall:screen': (payload: { callId: string; on: boolean }, ack?: (result: Ack<void>) => void) => void;
   'gcall:current': (payload: { groupId: string }, ack?: AckFn<GroupCallSession | null>) => void;
   'call:reject': (payload: { callId: string }) => void;
   'call:cancel': (payload: { callId: string }) => void;
@@ -755,6 +757,8 @@ export interface ServerToClientEvents {
   /** Someone in the call reacted with a quick emoji. */
   'call:reaction': (payload: { callId: string; userId: string; emoji: string }) => void;
   'gcall:reaction': (payload: { callId: string; userId: string; emoji: string }) => void;
+  'call:screen': (payload: { callId: string; userId: string; on: boolean }) => void;
+  'gcall:screen': (payload: { callId: string; userId: string; on: boolean }) => void;
   /** Stop ringing for this call (answered elsewhere, declined, timed out, or ended). */
   'gcall:stopRinging': (payload: { callId: string }) => void;
   /** The person I'm on a one-to-one call with turned it into a conference: move across. */

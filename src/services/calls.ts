@@ -477,6 +477,13 @@ export async function captionToken(userId: string, callId: string): Promise<Capt
   return withCredits(userId, 'captions', () => createCaptionSecret());
 }
 
+/** I started or stopped sharing my screen: the other person shows it full screen. */
+export function relayCallScreen(userId: string, callId: string, on: boolean): void {
+  const call = requireParticipant(callId, userId);
+  if (call.status !== 'active') return;
+  emitToUser(otherParty(call, userId), 'call:screen', { callId, userId, on });
+}
+
 /** A reaction during a call (a quick emoji), passed to the other person. */
 export function relayCallReaction(userId: string, callId: string, emoji: string): void {
   const call = requireParticipant(callId, userId);
