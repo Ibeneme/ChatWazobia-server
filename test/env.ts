@@ -15,6 +15,8 @@ const TEST_ENV: Record<string, string> = {
   OTP_NO_LIMITS: 'true',
   OTP_RESEND_COOLDOWN_SECONDS: '0',
   SMS_PROVIDER: 'console',
+  EMAIL_USER: '',
+  EMAIL_PASS: '',
   TEST_OTP: '424242',
   OPENAI_API_KEY: '',
   B2_KEY_ID: '',

@@ -131,7 +131,14 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 /** Sends a verification code by email. Throws when email is not set up on the server. */
 export async function sendEmailCode(toEmail: string, code: string, purpose: 'current' | 'new' | 'signup'): Promise<void> {
-  if (!transporter) throw new AppError(503, 'EMAIL_UNAVAILABLE', 'Email is not available right now.');
+  if (!transporter) {
+    // Dev mode and tests (no mail account set up): the code comes back in the response instead.
+    if (env.OTP_DEV_EXPOSE) {
+      logger.info(`[email:console] ${purpose} code for ${toEmail}`);
+      return;
+    }
+    throw new AppError(503, 'EMAIL_UNAVAILABLE', 'Email is not available right now.');
+  }
   const { subject, lead } = LEADS[purpose];
   const footer = "The code expires in 10 minutes. If this wasn't you, ignore this email and never share the code.";
   try {
