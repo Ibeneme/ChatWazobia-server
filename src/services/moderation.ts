@@ -1,3 +1,4 @@
+import { GroupModel, groupChatId } from '../models/Group';
 import { MessageModel } from '../models/Message';
 import { BlockModel, ReportModel, WarningModel, type ReportReason, type WarningDoc } from '../models/Moderation';
 import { UserModel } from '../models/User';
@@ -64,11 +65,29 @@ export async function warnUser(userId: string, reason: ReportReason, message: st
  */
 export async function report(
   reporterId: string,
-  input: { userId?: string; messageId?: string; reason: ReportReason; note?: string },
+  input: { userId?: string; messageId?: string; groupId?: string; reason: ReportReason; note?: string },
 ): Promise<void> {
   let targetId = input.userId ?? null;
   let messageText: string | null = null;
   let conversationId: string | null = null;
+  if (input.groupId) {
+    // A whole group: the team reviews it. Filed against its owner, but it never warns them by itself.
+    const group = await GroupModel.findById(input.groupId);
+    if (!group) throw notFound('CONVERSATION_NOT_FOUND', 'Group not found.');
+    if (!group.members.some((member) => member.userId === reporterId)) throw badRequest('VALIDATION_ERROR', 'You can only report a group you are in.');
+    const owner = group.members.find((member) => member.role === 'owner')?.userId ?? group.createdBy;
+    if (owner === reporterId) throw badRequest('VALIDATION_ERROR', 'You can’t report your own group.');
+    await ReportModel.create({
+      reporterId,
+      targetId: owner,
+      reason: input.reason,
+      note: `[Group: ${group.name}] ${input.note?.trim() ?? ''}`.trim().slice(0, 500),
+      messageId: null,
+      messageText: null,
+      conversationId: groupChatId(String(group._id)),
+    });
+    return;
+  }
   if (input.messageId) {
     const message = await MessageModel.findOne({ messageId: input.messageId });
     if (!message) throw notFound('MESSAGE_NOT_FOUND', 'Message not found.');

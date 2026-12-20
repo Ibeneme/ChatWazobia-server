@@ -38,8 +38,14 @@ router.post(
     const body = parseBody(
       req,
       z
-        .object({ userId: objectId.optional(), messageId: z.string().min(8).max(64).optional(), reason: z.enum(REPORT_REASONS), note: z.string().max(500).optional() })
-        .refine((value) => Boolean(value.userId || value.messageId)),
+        .object({
+          userId: objectId.optional(),
+          messageId: z.string().min(8).max(64).optional(),
+          groupId: objectId.optional(),
+          reason: z.enum(REPORT_REASONS),
+          note: z.string().max(500).optional(),
+        })
+        .refine((value) => Boolean(value.userId || value.messageId || value.groupId)),
     );
     await report(userIdOf(req), body);
     sendSuccess(res, 'Reported');
