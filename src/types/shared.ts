@@ -696,7 +696,10 @@ export interface ClientToServerEvents {
   /** The app moved to the foreground (true) or the background (false); decides who gets push notifications. */
   'app:state': (payload: { active: boolean }) => void;
   /** TapConnect: show me to people nearby and list them. */
-  'tap:open': (payload: { fields: TapField[] }, ack?: AckFn<TapPerson[]>) => void;
+  /** `spot`: where this phone is, so only people within 50 m match. Kept in memory, never shown. */
+  'tap:open': (payload: { fields: TapField[]; spot?: TapSpot }, ack?: AckFn<TapPerson[]>) => void;
+  /** This phone's location, sent while the app is open so people nearby can find it. */
+  'tap:here': (payload: TapSpot, ack?: AckFn) => void;
   'tap:close': (payload: Record<string, never>, ack?: AckFn) => void;
   /** Ask someone nearby to exchange details; they must accept first. */
   'tap:request': (payload: { to: string; fields: TapField[] }, ack?: AckFn<{ requestId: string }>) => void;
@@ -706,6 +709,13 @@ export interface ClientToServerEvents {
 }
 
 /** A detail someone can choose to share through TapConnect. */
+/** A phone's location for TapConnect: degrees, and how sure it is in metres. */
+export interface TapSpot {
+  lat: number;
+  lng: number;
+  accuracy: number;
+}
+
 export type TapField = 'name' | 'phone' | 'photo' | 'username';
 
 /** How a person with TapConnect open appears to people nearby. */

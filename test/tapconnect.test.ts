@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import { api, connect, signIn, startServer, type Client, type TestServer } from './harness';
+import { metresBetween } from '../src/services/tapconnect';
 import type { TapPerson, TapRequest } from '../src/types/shared';
 
 let server: TestServer;
@@ -34,8 +35,11 @@ describe('TapConnect nearby', () => {
     const chiSocket = await connect(server.base, chi.accessToken);
     sockets.push(adaSocket, bayoSocket, chiSocket);
     await pause(100);
+    // Abuja, a few metres apart.
+    await ask(bayoSocket, 'tap:here', { lat: 9.0765, lng: 7.3986, accuracy: 8 });
+    await ask(chiSocket, 'tap:here', { lat: 9.07652, lng: 7.3986, accuracy: 8 });
 
-    const seen = await ask<TapPerson[]>(adaSocket, 'tap:open', { fields: ['name', 'phone', 'photo', 'username'] });
+    const seen = await ask<TapPerson[]>(adaSocket, 'tap:open', { fields: ['name', 'phone', 'photo', 'username'], spot: { lat: 9.07651, lng: 7.3986, accuracy: 8 } });
     const ids = (seen.data ?? []).map((person) => person.userId);
     assert.ok(ids.includes(bayo.user._id), 'Bayo has the app open and is findable');
     assert.ok(!ids.includes(chi.user._id), 'Chi turned it off');
@@ -48,5 +52,30 @@ describe('TapConnect nearby', () => {
 
     const refused = await ask(adaSocket, 'tap:request', { to: chi.user._id, fields: ['name'] });
     assert.equal(refused.ok, false);
+  });
+
+  test('with locations, only people within 50 m match', async () => {
+    const dayo = await signIn(server.base, 'Dayo');
+    const ebi = await signIn(server.base, 'Ebi');
+    const fola = await signIn(server.base, 'Fola');
+    const dayoSocket = await connect(server.base, dayo.accessToken);
+    const ebiSocket = await connect(server.base, ebi.accessToken);
+    const folaSocket = await connect(server.base, fola.accessToken);
+    sockets.push(dayoSocket, ebiSocket, folaSocket);
+    // Lagos: Ebi about 30 m from Dayo, Fola about 2 km away (all on the test's one network).
+    const here = { lat: 6.5244, lng: 3.3792, accuracy: 10 };
+    await ask(ebiSocket, 'tap:here', { lat: 6.52467, lng: 3.3792, accuracy: 10 });
+    await ask(folaSocket, 'tap:here', { lat: 6.5424, lng: 3.3792, accuracy: 10 });
+    const seen = await ask<TapPerson[]>(dayoSocket, 'tap:open', { fields: ['name'], spot: here });
+    const ids = (seen.data ?? []).map((person) => person.userId);
+    assert.ok(ids.includes(ebi.user._id), 'Ebi is 30 m away');
+    assert.ok(!ids.includes(fola.user._id), 'Fola is 2 km away, though on the same network');
+    const far = await ask(dayoSocket, 'tap:request', { to: fola.user._id, fields: ['name'] });
+    assert.equal(far.ok, false);
+  });
+
+  test('distance maths', () => {
+    const metres = metresBetween({ lat: 6.5244, lng: 3.3792, accuracy: 0 }, { lat: 6.52467, lng: 3.3792, accuracy: 0 });
+    assert.ok(metres > 25 && metres < 35, String(metres));
   });
 });

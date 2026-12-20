@@ -26,6 +26,7 @@ const id = z.string().regex(/^[a-f0-9]{24}$/);
 const groupId = z.string().regex(/^(?:[a-f0-9]{48}|g[a-f0-9]{24})$/);
 const messageId = z.string().min(8).max(64);
 const callId = z.string().uuid();
+const tapSpot = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100_000) });
 const tapFields = z.array(z.enum(['name', 'phone', 'photo', 'username'])).max(4).transform((list) => [...new Set(list)]);
 
 const schemas = {
@@ -94,7 +95,8 @@ const schemas = {
   callVideoAnswer: z.object({ callId, allow: z.boolean() }),
   callScreenAnswer: z.object({ callId, userId: id, allow: z.boolean() }),
   appState: z.object({ active: z.boolean() }),
-  tapOpen: z.object({ fields: tapFields }),
+  tapOpen: z.object({ fields: tapFields, spot: z.lazy(() => tapSpot).optional() }),
+  tapHere: z.lazy(() => tapSpot),
   tapRequest: z.object({ to: id, fields: tapFields }),
   tapRespond: z.object({ requestId: z.string().uuid(), accept: z.boolean(), fields: tapFields }),
   tapRef: z.object({ requestId: z.string().uuid() }),
@@ -300,7 +302,8 @@ export function initializeSocket(server: HttpServer): IoServer {
     };
     const area = header('cf-connecting-ip') ?? (env.isProduction ? header('x-forwarded-for') : undefined) ?? socket.handshake.address;
     void tap.socketCame(userId, socket.id, area).catch((error) => logger.error('TapConnect presence failed', error));
-    handle('tap:open', schemas.tapOpen, (payload) => tap.openTap(userId, socket.id, area, payload.fields));
+    handle('tap:open', schemas.tapOpen, (payload) => tap.openTap(userId, socket.id, area, payload.fields, payload.spot));
+    handle('tap:here', schemas.tapHere, (payload) => tap.setSpot(userId, payload));
     handle('tap:close', schemas.empty, () => tap.closeTap(userId));
     handle('tap:request', schemas.tapRequest, (payload) => tap.requestTap(userId, payload.to, payload.fields));
     handle('tap:respond', schemas.tapRespond, (payload) => tap.respondTap(userId, payload.requestId, payload.accept, payload.fields));
