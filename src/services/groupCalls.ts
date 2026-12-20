@@ -292,6 +292,12 @@ export function relayGroupMedia(userId: string, callId: string, muted: boolean, 
   emitToUsers([...call.joined].filter((id) => id !== userId), 'gcall:media', { callId, userId, muted, cameraOff });
 }
 
+/** A reaction during a group call, passed to everyone else who is in it. */
+export function relayGroupReaction(userId: string, callId: string, emoji: string): void {
+  const call = requireJoined(userId, callId);
+  emitToUsers([...call.joined].filter((id) => id !== userId), 'gcall:reaction', { callId, userId, emoji });
+}
+
 export async function currentGroupCall(userId: string, chatId: string): Promise<GroupCallSession | null> {
   const groupId = chatId.startsWith('g') ? chatId.slice(1) : chatId;
   if (!groupId || !(await memberIdsOf(groupId)).includes(userId)) throw forbidden('You are not in this group.');

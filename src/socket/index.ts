@@ -62,6 +62,7 @@ const schemas = {
   translate: z.object({ messageId, targetLanguage: z.string().refine(isSupportedLanguage).optional() }),
   delivered: z.object({ messageIds: z.array(messageId).min(1).max(200) }),
   typing: z.object({ groupId, isTyping: z.boolean() }),
+  captureAttempt: z.object({ groupId, kind: z.enum(['screenshot', 'recording']) }),
   presence: z.object({ userIds: z.array(id).max(500) }),
   callInitiate: z.object({ callId, calleeId: id, type: z.enum(['audio', 'video']) }),
   callRef: z.object({ callId }),
@@ -85,6 +86,8 @@ const schemas = {
     ]),
   }),
   callMedia: z.object({ callId, muted: z.boolean(), cameraOff: z.boolean() }),
+  // Only the reactions the app offers, so nothing else can be pushed onto someone's call screen.
+  callReaction: z.object({ callId, emoji: z.enum(['❤️', '😂', '👍', '👏', '🔥', '😮', '😢', '🙏']) }),
   callCaptions: z.object({ callId, on: z.boolean() }),
   appState: z.object({ active: z.boolean() }),
   tapOpen: z.object({ fields: tapFields }),
@@ -226,6 +229,12 @@ export function initializeSocket(server: HttpServer): IoServer {
       for (const id of recipients) io.to(userRoom(id)).emit('typing', { groupId: messagesArrayID, userId, isTyping: payload.isTyping });
     });
 
+    handle('captureAttempt', schemas.captureAttempt, async (payload) => {
+      const alert = await chat.reportCaptureAttempt(userId, payload.groupId, payload.kind);
+      if (!alert) return;
+      for (const id of alert.recipients) io.to(userRoom(id)).emit('captureAttempt', { groupId: alert.groupId, userId, name: alert.name, kind: payload.kind });
+    });
+
     handle('getPresence', schemas.presence, async (payload) => {
       const users = await UserModel.find({ _id: { $in: payload.userIds } }).select('lastSeen');
       const lastSeen = new Map(users.map((user) => [String(user._id), user.lastSeen ?? null]));
@@ -259,6 +268,8 @@ export function initializeSocket(server: HttpServer): IoServer {
     handle('gcall:media', schemas.gcallMedia, async (payload) => groupCalls.relayGroupMedia(userId, payload.callId, payload.muted, payload.cameraOff));
     handle('gcall:current', schemas.gcallCurrent, (payload) => groupCalls.currentGroupCall(userId, payload.groupId));
 
+    handle('call:reaction', schemas.callReaction, async (payload) => calls.relayCallReaction(userId, payload.callId, payload.emoji));
+    handle('gcall:reaction', schemas.callReaction, async (payload) => groupCalls.relayGroupReaction(userId, payload.callId, payload.emoji));
     handle('call:captions', schemas.callCaptions, (payload) => calls.relayCaptionsWanted(userId, payload.callId, payload.on));
     handle('call:caption', schemas.callCaption, (payload) => calls.relayCaption(userId, payload));
 

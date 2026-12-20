@@ -190,3 +190,69 @@ describe('blocking', () => {
     assert.ok((await send(bayoSocket, chatId, 'hello again')).ok);
   });
 });
+
+describe('screen capture alerts', () => {
+  test('the other person is told, once per burst', async () => {
+    const { chatId, adaSocket, bayoSocket } = await pair();
+    const heard: { name: string; kind: string }[] = [];
+    bayoSocket.on('captureAttempt', (payload) => heard.push({ name: payload.name, kind: payload.kind }));
+    const report = () =>
+      new Promise<void>((resolve) => adaSocket.emit('captureAttempt', { groupId: chatId, kind: 'screenshot' }, () => resolve()));
+    await report();
+    await report();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.deepEqual(heard, [{ name: 'Ada', kind: 'screenshot' }]);
+  });
+
+  test('nobody outside the chat can send one', async () => {
+    const { chatId } = await pair();
+    const stranger = await signIn(server.base, 'Chidi');
+    const socket = await connect(server.base, stranger.accessToken);
+    sockets.push(socket);
+    const ack = await new Promise<{ ok: boolean }>((resolve) =>
+      socket.emit('captureAttempt', { groupId: chatId, kind: 'recording' }, (result: { ok: boolean }) => resolve(result)),
+    );
+    assert.equal(ack.ok, false);
+  });
+});
+
+describe('screen capture notices', () => {
+  test('a notice is posted in the chat for the other person', async () => {
+    const { chatId, adaSocket, bayoSocket } = await pair();
+    const notices: string[] = [];
+    bayoSocket.on('newMessage', (message) => {
+      if (message.captureNotice) notices.push(message.captureNotice.kind);
+    });
+    await new Promise<void>((resolve) => adaSocket.emit('captureAttempt', { groupId: chatId, kind: 'recording' }, () => resolve()));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.deepEqual(notices, ['recording']);
+  });
+
+  test('everyone in a group is told and sees the notice', async () => {
+    const ada = await signIn(server.base, 'Ada');
+    const bayo = await signIn(server.base, 'Bayo');
+    const chidi = await signIn(server.base, 'Chidi');
+    const made = await call<{ group: { _id: string } }>('POST', '/api/groups', {
+      token: ada.accessToken,
+      body: { name: 'Family', memberIds: [bayo.user._id, chidi.user._id] },
+    });
+    assert.ok(made.data, `could not make a group: ${made.message}`);
+    const chatId = `g${made.data.group._id}`;
+    const adaSocket = await connect(server.base, ada.accessToken);
+    const bayoSocket = await connect(server.base, bayo.accessToken);
+    const chidiSocket = await connect(server.base, chidi.accessToken);
+    sockets.push(adaSocket, bayoSocket, chidiSocket);
+    const alerted = new Set<string>();
+    const noticed = new Set<string>();
+    for (const [who, socket] of [['bayo', bayoSocket], ['chidi', chidiSocket]] as const) {
+      socket.on('captureAttempt', () => alerted.add(who));
+      socket.on('newMessage', (message) => {
+        if (message.captureNotice?.kind === 'screenshot') noticed.add(who);
+      });
+    }
+    await new Promise<void>((resolve) => adaSocket.emit('captureAttempt', { groupId: chatId, kind: 'screenshot' }, () => resolve()));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual([...alerted].sort(), ['bayo', 'chidi']);
+    assert.deepEqual([...noticed].sort(), ['bayo', 'chidi']);
+  });
+});

@@ -137,6 +137,8 @@ export interface LanguageOption {
   code: string;
   name: string;
   nativeName: string;
+  /** Where it is spoken: GLOBAL, a country code (NG, GH, ZA, CM, BJ…) or an area (WA, NAF, SAF, AF). */
+  regions?: string[];
 }
 
 export interface DeviceContact {
@@ -246,6 +248,8 @@ export interface Message {
   contactCard?: ContactCard | null;
   /** A call between the two people, logged in their chat: missed, declined, or how long it lasted. */
   callLog: CallLog | null;
+  /** Someone in the chat tried to screenshot or record it; shown to everyone as a notice. */
+  captureNotice?: { kind: 'screenshot' | 'recording' } | null;
   /** A photo or video each receiver can open once. Its address is never sent with the message. */
   viewOnce: boolean;
   /** Receivers who have opened a view-once message. */
@@ -598,6 +602,7 @@ export interface ClientToServerEvents {
   markRead: (payload: { groupId: string }) => void;
   openViewOnce: (payload: { messagesArrayID: string; messageId: string }, ack?: AckFn<{ url: string; mimeType: string }>) => void;
   typing: (payload: { groupId: string; isTyping: boolean }) => void;
+  captureAttempt: (payload: { groupId: string; kind: 'screenshot' | 'recording' }, ack?: (result: Ack<void>) => void) => void;
   getPresence: (
     payload: { userIds: string[] },
     ack: AckFn<PresencePayload[]>,
@@ -623,6 +628,8 @@ export interface ClientToServerEvents {
   'gcall:leave': (payload: { callId: string }) => void;
   'gcall:signal': (payload: { callId: string; to: string; signal: CallSignal }) => void;
   'gcall:media': (payload: { callId: string; muted: boolean; cameraOff: boolean }) => void;
+  'call:reaction': (payload: { callId: string; emoji: string }, ack?: (result: Ack<void>) => void) => void;
+  'gcall:reaction': (payload: { callId: string; emoji: string }, ack?: (result: Ack<void>) => void) => void;
   'gcall:current': (payload: { groupId: string }, ack?: AckFn<GroupCallSession | null>) => void;
   'call:reject': (payload: { callId: string }) => void;
   'call:cancel': (payload: { callId: string }) => void;
@@ -726,6 +733,8 @@ export interface ServerToClientEvents {
   /** A group's members, roles or teams changed. */
   groupUpdated: (payload: { groupId: string }) => void;
   typing: (payload: { groupId: string; userId: string; isTyping: boolean }) => void;
+  /** Someone in this chat tried to screenshot or record it. */
+  captureAttempt: (payload: { groupId: string; userId: string; name: string; kind: 'screenshot' | 'recording' }) => void;
   presence: (payload: PresencePayload) => void;
   userUpdated: (user: User) => void;
   'studio:progress': (job: StudioJob) => void;
@@ -743,6 +752,9 @@ export interface ServerToClientEvents {
   'gcall:left': (payload: { callId: string; userId: string }) => void;
   'gcall:signal': (payload: { callId: string; from: string; signal: CallSignal }) => void;
   'gcall:media': (payload: { callId: string; userId: string; muted: boolean; cameraOff: boolean }) => void;
+  /** Someone in the call reacted with a quick emoji. */
+  'call:reaction': (payload: { callId: string; userId: string; emoji: string }) => void;
+  'gcall:reaction': (payload: { callId: string; userId: string; emoji: string }) => void;
   /** Stop ringing for this call (answered elsewhere, declined, timed out, or ended). */
   'gcall:stopRinging': (payload: { callId: string }) => void;
   /** The person I'm on a one-to-one call with turned it into a conference: move across. */

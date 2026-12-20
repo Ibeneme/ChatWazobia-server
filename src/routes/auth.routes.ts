@@ -8,7 +8,7 @@ import { parseBody } from '../middleware/validate';
 import { UploadModel } from '../models/Upload';
 import { UserModel, toUserDto, type UserDoc } from '../models/User';
 import { deleteAccount } from '../services/account';
-import { linkNewUserToContacts } from '../services/chat';
+import { linkNewUserToContacts, refreshSharedCards } from '../services/chat';
 import { generateAndSendOtp, verifyOtp } from '../services/otp';
 import { removePushToken } from '../services/push';
 import { generateAccessToken, issueRefreshToken, revokeRefreshToken, rotateRefreshToken } from '../services/token';
@@ -160,11 +160,13 @@ router.put(
       user.username = body.username;
       user.newUser = false;
     }
+    let photoChanged = false;
     if (body.profilePictureUrl !== undefined) {
       // Only pictures this user uploaded through /api/uploads may become their avatar.
       if (body.profilePictureUrl !== null && !(await UploadModel.exists({ userId, url: body.profilePictureUrl }))) {
         throw badRequest('UPLOAD_INVALID', 'Upload the picture before setting it as your profile photo.');
       }
+      photoChanged = user.profilePictureUrl !== body.profilePictureUrl;
       user.profilePictureUrl = body.profilePictureUrl;
     }
     if (body.language !== undefined) user.language = body.language;
@@ -195,6 +197,8 @@ router.put(
 
     const dto = toUserDto(user);
     emitToUser(userId, 'userUpdated', dto);
+    // Contact cards others shared of me now show my new photo (in the background, never blocking).
+    if (photoChanged) void refreshSharedCards(userId, user.profilePictureUrl ?? null).catch(() => undefined);
     sendSuccess(res, 'Profile updated successfully', { user: dto });
   }),
 );

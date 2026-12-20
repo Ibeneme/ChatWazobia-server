@@ -448,6 +448,7 @@ export async function postCallLog(callerId: string, calleeId: string, log: NonNu
 interface ServerParts {
   credits?: { transferId: string; amount: number; recipients?: { userId: string; name: string }[] };
   callLog?: { callId: string; type: 'audio' | 'video'; outcome: 'missed' | 'declined' | 'completed'; durationSeconds: number };
+  captureNotice?: { kind: 'screenshot' | 'recording' };
 }
 
 export async function sendMessage(userId: string, payload: SendMessagePayload, server: ServerParts = {}): Promise<Message> {
@@ -583,6 +584,7 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
     profileCard,
     contactCard,
     callLog: server.callLog ?? null,
+    captureNotice: server.captureNotice ?? null,
   });
 
   await ConversationModel.updateOne(
@@ -598,9 +600,10 @@ export async function sendMessage(userId: string, payload: SendMessagePayload, s
   const dto = broadcastMessage(message);
   void notifyConversation(messagesArrayID, [userId, ...recipients]);
   // A call log needs no push of its own: the call already rang, and a missed call has its own push.
-  if (!server.callLog) for (const id of recipients) void pushNewMessage(userId, id, message, group?.name);
+  // Call logs and capture notices have their own pushes.
+  if (!server.callLog && !server.captureNotice) for (const id of recipients) void pushNewMessage(userId, id, message, group?.name);
   if (type === 'voice' && aiConfigured() && message.transcription?.status === 'pending') void transcribeVoiceNote(message);
-  else if (!server.credits && !profileCard && !contactCard && !server.callLog) for (const id of recipients) void autoTranslateFor(message, id);
+  else if (!server.credits && !profileCard && !contactCard && !server.callLog && !server.captureNotice) for (const id of recipients) void autoTranslateFor(message, id);
   if (parent && group) void announceToParent(userId, message, group, parent);
   return dto;
 }
@@ -686,8 +689,7 @@ async function resolveTargetLanguage(userId: string, requested?: string): Promis
 
 /** Translates a text message or a voice-note transcript. Results are cached on the message. */
 export async function translateMessage(userId: string, messageId: string, requested?: string): Promise<Message> {
-  const own = await MessageModel.findOne({ messageId, senderId: userId, type: 'voice' }).select('_id').lean();
-  if (own) throw forbidden('Only the people a voice note was sent to can translate it.');
+  // Anyone in the chat can translate any message into any language, their own voice notes included.
   const message = await findOwnedMessage(messageId, userId);
   const language = await resolveTargetLanguage(userId, requested);
   if (readTranslation(message, language)) return toMessageDto(message);
@@ -938,4 +940,64 @@ export async function clearChatForMe(userId: string, chatId: string): Promise<Us
   await user.save();
   await ConversationModel.updateOne({ messagesArrayID }, { $set: { [`unread.${userId}`]: 0 } });
   return user;
+}
+
+const lastCaptureAlert = new Map<string, number>();
+const CAPTURE_ALERT_GAP_MS = 10_000;
+
+/**
+ * Someone in a chat tried to screenshot or record it (the app blocks the picture itself). Tells the
+ * other people there: live on their screen and, if the app is not open, by push. Repeats from the
+ * same person in the same chat are dropped for a few seconds, so a burst gives one alert.
+ */
+export async function reportCaptureAttempt(userId: string, chatId: string, kind: 'screenshot' | 'recording'): Promise<{ groupId: string; recipients: string[]; name: string } | null> {
+  const { messagesArrayID, recipients } = await resolveConversation(chatId, userId);
+  const key = `${userId}:${messagesArrayID}:${kind}`;
+  const now = Date.now();
+  if (now - (lastCaptureAlert.get(key) ?? 0) < CAPTURE_ALERT_GAP_MS) return null;
+  lastCaptureAlert.set(key, now);
+  if (lastCaptureAlert.size > 5000) lastCaptureAlert.clear();
+  const me = await UserModel.findById(userId).select('username phoneNumber');
+  const name = me?.username || me?.phoneNumber || 'ChatWazobia';
+  const others = recipients.filter((id) => id !== userId);
+  await Promise.all(
+    others.map(async (recipientId) => {
+      const recipient = await UserModel.findById(recipientId).select('hiddenChats').lean();
+      // A hidden chat gives nothing away, not even who tried.
+      const hidden = Boolean((recipient?.hiddenChats as Record<string, Date> | undefined)?.[messagesArrayID]);
+      await pushToUser(recipientId, (language) =>
+        hidden
+          ? { title: 'ChatWazobia', body: pushText(language, 'newMessage'), data: { kind: 'announcement', route: '/chats/hidden' }, channelId: 'messages' }
+          : {
+              title: 'ChatWazobia',
+              body: pushText(language, kind === 'recording' ? 'captureRecording' : 'captureScreenshot', name),
+              data: { kind: 'message', groupId: messagesArrayID },
+              channelId: 'messages',
+            },
+      );
+    }),
+  );
+  // A notice in the chat itself, from the person who tried, so everyone in it sees it there too.
+  await sendMessage(userId, { groupId: messagesArrayID, messageId: crypto.randomUUID(), type: 'text', message: kind === 'recording' ? 'Tried to record this chat' : 'Tried to take a screenshot of this chat' }, { captureNotice: { kind } }).catch(
+    (error: unknown) => logger.warn('capture notice not posted', { error: String(error) }),
+  );
+  return { groupId: messagesArrayID, recipients: others, name };
+}
+
+/**
+ * Someone changed their profile photo: every contact card and profile card shared for them shows
+ * the new one. The newest cards are pushed to open chats straight away; older ones update on load.
+ */
+export async function refreshSharedCards(userId: string, profilePictureUrl: string | null): Promise<void> {
+  const filter = { $or: [{ 'contactCard.userId': userId }, { 'profileCard.userId': userId }] };
+  const recent = await MessageModel.find(filter).sort({ timestamp: -1 }).limit(100);
+  await Promise.all([
+    MessageModel.updateMany({ 'contactCard.userId': userId }, { $set: { 'contactCard.profilePictureUrl': profilePictureUrl } }),
+    MessageModel.updateMany({ 'profileCard.userId': userId }, { $set: { 'profileCard.profilePictureUrl': profilePictureUrl } }),
+  ]);
+  for (const message of recent) {
+    if (message.contactCard?.userId === userId) message.contactCard.profilePictureUrl = profilePictureUrl;
+    if (message.profileCard?.userId === userId) message.profileCard.profilePictureUrl = profilePictureUrl;
+    broadcastMessage(message);
+  }
 }

@@ -42,6 +42,7 @@ export interface IMessage {
   profileCard: { userId: string; name: string; handle: string | null; title: string; profilePictureUrl: string | null } | null;
   contactCard: { name: string; phoneNumber: string; userId: string | null; profilePictureUrl: string | null } | null;
   callLog: { callId: string; type: 'audio' | 'video'; outcome: 'missed' | 'declined' | 'completed'; durationSeconds: number } | null;
+  captureNotice: { kind: 'screenshot' | 'recording' } | null;
   viewOnce: boolean;
   openedBy: string[];
   deliveredAt?: Date | null;
@@ -113,6 +114,10 @@ const messageSchema = new Schema<IMessage>(
     },
     contactCard: {
       type: new Schema({ name: String, phoneNumber: String, userId: { type: String, default: null }, profilePictureUrl: { type: String, default: null } }, { _id: false }),
+      default: null,
+    },
+    captureNotice: {
+      type: new Schema({ kind: { type: String, enum: ['screenshot', 'recording'] } }, { _id: false }),
       default: null,
     },
     callLog: {
@@ -245,6 +250,7 @@ export function toMessageDto(message: MessageDoc | (IMessage & { _id: unknown })
     callLog: message.callLog?.callId
       ? { callId: message.callLog.callId, type: message.callLog.type, outcome: message.callLog.outcome, durationSeconds: message.callLog.durationSeconds ?? 0 }
       : null,
+    captureNotice: message.captureNotice?.kind ? { kind: message.captureNotice.kind } : null,
     forwarded: Boolean(message.forwarded),
     fromTeam: message.fromTeam?.groupId ? { groupId: message.fromTeam.groupId, name: message.fromTeam.name } : null,
     createdAt: createdAt.toISOString(),

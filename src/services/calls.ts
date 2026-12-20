@@ -476,3 +476,10 @@ export async function captionToken(userId: string, callId: string): Promise<Capt
   // Each time captions are switched on: live transcription plus translation into the listener's language.
   return withCredits(userId, 'captions', () => createCaptionSecret());
 }
+
+/** A reaction during a call (a quick emoji), passed to the other person. */
+export function relayCallReaction(userId: string, callId: string, emoji: string): void {
+  const call = requireParticipant(callId, userId);
+  if (call.status !== 'active') return;
+  emitToUser(otherParty(call, userId), 'call:reaction', { callId, userId, emoji });
+}

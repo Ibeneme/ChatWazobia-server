@@ -25,7 +25,10 @@ import uploadRoutes from './routes/upload.routes';
 import { aiConfigured } from './services/openai';
 import { LOCAL_UPLOAD_DIR } from './services/storage';
 import appAdminRoutes from './routes/appAdmin.routes';
-import { sendSuccess } from './utils/response';
+import { authenticate } from './middleware/auth';
+import { appLanguage, canMakeAppLanguage } from './services/uiLanguages';
+import { badRequest } from './utils/errors';
+import { asyncHandler, sendSuccess } from './utils/response';
 
 export function createApp(): Express {
   const app = express();
@@ -72,6 +75,16 @@ export function createApp(): Express {
   app.get('/api/meta/languages', (_req, res) => {
     sendSuccess(res, 'Languages', { languages: LANGUAGES });
   });
+  // The app's own texts in an extra language, translated once by AI and shared by everyone.
+  app.get(
+    '/api/meta/app-language/:code',
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const code = String(req.params.code);
+      if (!canMakeAppLanguage(code)) throw badRequest('VALIDATION_ERROR', 'That language is not available.');
+      sendSuccess(res, 'App language', await appLanguage(code));
+    }),
+  );
   app.use('/api/auth', authRoutes);
   app.use('/api/contacts', contactsRoutes);
   app.use('/api/messages', messageRoutes);
