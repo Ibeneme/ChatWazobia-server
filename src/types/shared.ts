@@ -142,6 +142,22 @@ export interface LanguageOption {
   regions?: string[];
 }
 
+export interface LanguagePerson {
+  name: string;
+  /** One short line on who they are. */
+  note: string;
+}
+
+/** The details sheet about a language, written in the reader's app language. */
+export interface LanguageDetails {
+  /** Countries, and main states or regions, where it is spoken. */
+  places: string[];
+  speakers: string;
+  origin: string;
+  today: string;
+  people: LanguagePerson[];
+}
+
 export interface DeviceContact {
   contactName: string;
   phoneNumber: string;

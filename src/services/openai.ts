@@ -1,6 +1,7 @@
 import OpenAI, { toFile } from 'openai';
 import { env } from '../config/env';
 import { languageName } from '../config/languages';
+import type { LanguageDetails, LanguagePerson } from '../types/shared';
 import { AppError } from '../utils/errors';
 import { logger } from '../utils/logger';
 
@@ -345,5 +346,48 @@ export async function translateUiBatch(texts: Record<string, string>, targetLang
     return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
   } catch (error) {
     return fail('translate the app', error);
+  }
+}
+
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string' && each.trim() !== '').slice(0, 12) : []);
+const textOf = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/** A short, factual write-up about a language for its details sheet, written in the reader's language. */
+export async function describeLanguage(language: string, readerLanguage: string, pinned: LanguagePerson[]): Promise<LanguageDetails> {
+  const subject = languageName(language);
+  const reader = languageName(readerLanguage);
+  const pinnedLine = pinned.length
+    ? ` The people list must start with ${pinned.map((person) => `${person.name} (${person.note})`).join(', ')}, in that order.`
+    : '';
+  try {
+    const completion = await getClient().chat.completions.create({
+      model: env.OPENAI_TEXT_MODEL,
+      temperature: 0.3,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            `You write short, accurate facts about languages for a chat app, in ${reader}. Reply with a JSON object: ` +
+            '"places": array of the countries, and for Nigeria and other countries with states or regions also the main states or regions, where it is spoken (at most 10, short names); ' +
+            '"speakers": short phrase with the approximate number of speakers, or "" if unknown; ' +
+            '"origin": 2 or 3 sentences on where the language and its people come from; ' +
+            '"today": 2 or 3 sentences on the language today: media, music, film, schooling, the internet; ' +
+            '"people": array of up to 6 widely known people who are native speakers or from that people, each {"name", "note"} where note is one short line on who they are. ' +
+            'Only state well-established facts; leave a field empty rather than guess. Keep people\'s names as they are normally written.' +
+            pinnedLine,
+        },
+        { role: 'user', content: `Language: ${subject} (code ${language}).` },
+      ],
+    });
+    const parsed = JSON.parse(completion.choices[0]?.message.content ?? '{}') as Record<string, unknown>;
+    const people = (Array.isArray(parsed.people) ? parsed.people : [])
+      .map((each) => (each && typeof each === 'object' ? (each as Record<string, unknown>) : {}))
+      .map((each) => ({ name: textOf(each.name), note: textOf(each.note) }))
+      .filter((person) => person.name !== '')
+      .slice(0, 8);
+    return { places: list(parsed.places), speakers: textOf(parsed.speakers), origin: textOf(parsed.origin), today: textOf(parsed.today), people };
+  } catch (error) {
+    return fail('describe the language', error);
   }
 }

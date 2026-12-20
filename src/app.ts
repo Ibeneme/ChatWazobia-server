@@ -4,7 +4,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { env } from './config/env';
-import { LANGUAGES } from './config/languages';
+import { LANGUAGES, isSupportedLanguage } from './config/languages';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { apiLimiter } from './middleware/rateLimit';
 import aiRoutes from './routes/ai.routes';
@@ -26,6 +26,7 @@ import { aiConfigured } from './services/openai';
 import { LOCAL_UPLOAD_DIR } from './services/storage';
 import appAdminRoutes from './routes/appAdmin.routes';
 import { authenticate } from './middleware/auth';
+import { languageDetails } from './services/languageInfo';
 import { appLanguage, canMakeAppLanguage } from './services/uiLanguages';
 import { badRequest } from './utils/errors';
 import { asyncHandler, sendSuccess } from './utils/response';
@@ -83,6 +84,16 @@ export function createApp(): Express {
       const code = String(req.params.code);
       if (!canMakeAppLanguage(code)) throw badRequest('VALIDATION_ERROR', 'That language is not available.');
       sendSuccess(res, 'App language', await appLanguage(code));
+    }),
+  );
+  app.get(
+    '/api/meta/language-details/:code',
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const code = String(req.params.code);
+      if (!isSupportedLanguage(code)) throw badRequest('VALIDATION_ERROR', 'That language is not available.');
+      const reader = typeof req.query.reader === 'string' ? req.query.reader : 'en';
+      sendSuccess(res, 'Language details', { details: await languageDetails(code, reader) });
     }),
   );
   app.use('/api/auth', authRoutes);
