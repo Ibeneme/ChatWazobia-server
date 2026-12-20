@@ -624,7 +624,8 @@ export interface ClientToServerEvents {
   markDelivered: (payload: { messageIds: string[] }) => void;
   markRead: (payload: { groupId: string }) => void;
   openViewOnce: (payload: { messagesArrayID: string; messageId: string }, ack?: AckFn<{ url: string; mimeType: string }>) => void;
-  typing: (payload: { groupId: string; isTyping: boolean }) => void;
+  /** `activity` recording: holding the mic for a voice note (shown as "recording…" instead of "typing…"). */
+  typing: (payload: { groupId: string; isTyping: boolean; activity?: 'typing' | 'recording' }) => void;
   captureAttempt: (payload: { groupId: string; kind: 'screenshot' | 'recording' }, ack?: (result: Ack<void>) => void) => void;
   getPresence: (
     payload: { userIds: string[] },
@@ -765,7 +766,7 @@ export interface ServerToClientEvents {
   groupUpdated: (payload: { groupId: string }) => void;
   /** My group invitations changed (a new one, or one answered elsewhere). */
   groupInvitations: () => void;
-  typing: (payload: { groupId: string; userId: string; isTyping: boolean }) => void;
+  typing: (payload: { groupId: string; userId: string; isTyping: boolean; activity?: 'typing' | 'recording' }) => void;
   /** Someone in this chat tried to screenshot or record it. */
   captureAttempt: (payload: { groupId: string; userId: string; name: string; kind: 'screenshot' | 'recording' }) => void;
   presence: (payload: PresencePayload) => void;

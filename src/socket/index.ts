@@ -61,7 +61,7 @@ const schemas = {
   react: z.object({ messageId, reaction: z.string().min(1).max(16).nullable() }),
   translate: z.object({ messageId, targetLanguage: z.string().refine(isSupportedLanguage).optional() }),
   delivered: z.object({ messageIds: z.array(messageId).min(1).max(200) }),
-  typing: z.object({ groupId, isTyping: z.boolean() }),
+  typing: z.object({ groupId, isTyping: z.boolean(), activity: z.enum(['typing', 'recording']).optional() }),
   captureAttempt: z.object({ groupId, kind: z.enum(['screenshot', 'recording']) }),
   presence: z.object({ userIds: z.array(id).max(500) }),
   callInitiate: z.object({ callId, calleeId: id, type: z.enum(['audio', 'video']) }),
@@ -230,7 +230,7 @@ export function initializeSocket(server: HttpServer): IoServer {
 
     handle('typing', schemas.typing, async (payload) => {
       const { messagesArrayID, recipients } = await chat.resolveConversation(payload.groupId, userId);
-      for (const id of recipients) io.to(userRoom(id)).emit('typing', { groupId: messagesArrayID, userId, isTyping: payload.isTyping });
+      for (const id of recipients) io.to(userRoom(id)).emit('typing', { groupId: messagesArrayID, userId, isTyping: payload.isTyping, activity: payload.activity ?? 'typing' });
     });
 
     handle('captureAttempt', schemas.captureAttempt, async (payload) => {
