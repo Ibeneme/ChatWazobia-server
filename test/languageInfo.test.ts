@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { withPinnedPeople } from '../src/services/languageInfo';
+import { PINNED_PEOPLE, withPinnedPeople } from '../src/services/languageInfo';
 
 test('Chris Oyakhilome leads the Esan list even when the AI puts him later', () => {
   const people = withPinnedPeople('ish', [
@@ -10,15 +10,17 @@ test('Chris Oyakhilome leads the Esan list even when the AI puts him later', () 
   ]);
   assert.equal(people[0]?.name, 'Pastor Chris Oyakhilome');
   assert.equal(people[0]?.note, 'Fondateur de Christ Embassy.');
-  assert.equal(people.length, 2);
+  assert.equal(people.filter((person) => person.name.includes('Oyakhilome')).length, 1);
+  assert.equal(people.at(-1)?.name, 'Someone Else');
 });
 
-test('Goodluck Jonathan is added first for Ijaw when the AI leaves him out', () => {
+test('Goodluck Jonathan is first for Ijaw when the AI leaves him out', () => {
   const people = withPinnedPeople('ijc', [{ name: 'Someone Else', note: 'A writer.' }]);
-  assert.deepEqual(people.map((person) => person.name), ['Goodluck Jonathan', 'Someone Else']);
+  assert.equal(people[0]?.name, 'Goodluck Jonathan');
+  assert.equal(people.length, (PINNED_PEOPLE.ijc?.length ?? 0) + 1);
 });
 
 test('languages without pinned people keep the AI order', () => {
   const list = [{ name: 'A', note: '' }, { name: 'B', note: '' }];
-  assert.deepEqual(withPinnedPeople('yo', list), list);
+  assert.deepEqual(withPinnedPeople('bin', list), list);
 });

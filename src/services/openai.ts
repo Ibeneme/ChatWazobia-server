@@ -352,17 +352,20 @@ export async function translateUiBatch(texts: Record<string, string>, targetLang
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string' && each.trim() !== '').slice(0, 12) : []);
 const textOf = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
+const DETAILS_MODEL = 'gpt-4o';
+
 /** A short, factual write-up about a language for its details sheet, written in the reader's language. */
 export async function describeLanguage(language: string, readerLanguage: string, pinned: LanguagePerson[]): Promise<LanguageDetails> {
   const subject = languageName(language);
   const reader = languageName(readerLanguage);
   const pinnedLine = pinned.length
-    ? ` The people list must start with ${pinned.map((person) => `${person.name} (${person.note})`).join(', ')}, in that order.`
+    ? ` The people list must start with ${pinned.map((person) => `${person.name} (${person.note})`).join(', ')}, in that order, with each note written in ${reader}.`
     : '';
   try {
     const completion = await getClient().chat.completions.create({
-      model: env.OPENAI_TEXT_MODEL,
-      temperature: 0.3,
+      // Made once per language and reader, then kept, so the stronger model is worth it for accuracy.
+      model: DETAILS_MODEL,
+      temperature: 0.2,
       response_format: { type: 'json_object' },
       messages: [
         {
@@ -370,10 +373,11 @@ export async function describeLanguage(language: string, readerLanguage: string,
           content:
             `You write short, accurate facts about languages for a chat app, in ${reader}. Reply with a JSON object: ` +
             '"places": array of the countries, and for Nigeria and other countries with states or regions also the main states or regions, where it is spoken (at most 10, short names); ' +
-            '"speakers": short phrase with the approximate number of speakers, or "" if unknown; ' +
+            '"speakers": only the approximate number of speakers, such as "about 45 million", or "" if unknown; ' +
             '"origin": 2 or 3 sentences on where the language and its people come from; ' +
             '"today": 2 or 3 sentences on the language today: media, music, film, schooling, the internet; ' +
-            '"people": array of up to 6 widely known people who are native speakers or from that people, each {"name", "note"} where note is one short line on who they are. ' +
+            '"people": array of up to 6 widely known people, each {"name", "note"} where note is one short line on who they are. ' +
+            'Only list a person if you are certain they belong to that people or grew up speaking that language; a famous person from the same country but another people must not be listed. Fewer people is better than a wrong one. ' +
             'Only state well-established facts; leave a field empty rather than guess. Keep people\'s names as they are normally written.' +
             pinnedLine,
         },
