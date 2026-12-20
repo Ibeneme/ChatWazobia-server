@@ -179,7 +179,7 @@ export async function initiateCall(callerId: string, payload: { callId: string; 
   void pushToUser(payload.calleeId, (language) => ({
     title: incoming.peer.name || incoming.peer.phoneNumber || 'ChatWazobia',
     body: pushText(language, call.type === 'video' ? 'incomingVideo' : 'incomingAudio'),
-    data: { kind: 'call', callId: call.callId, answerLabel: pushText(language, 'answer'), declineLabel: pushText(language, 'decline'), channelName: pushText(language, 'callsChannel') },
+    data: { kind: 'call', callId: call.callId, sentAt: Date.now(), answerLabel: pushText(language, 'answer'), declineLabel: pushText(language, 'decline'), channelName: pushText(language, 'callsChannel') },
     channelId: 'calls',
     collapseId: `call-${call.callId}`,
     ttl: Math.round(RING_TIMEOUT_MS / 1000),
