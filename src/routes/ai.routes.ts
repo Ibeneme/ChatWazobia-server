@@ -202,8 +202,17 @@ router.post(
         attachments: z.array(z.string().min(1).max(300)).max(MAX_ATTACHMENTS).default([]),
         replyLanguage: z.string().refine(isSupportedLanguage, 'Unsupported language').nullish(),
         persona: z.enum(['aunty', 'uncle']).default('aunty'),
+        /** A voice note (upload path) spoken to Sabi on the talk screen: heard and used as the question. */
+        voice: z.string().min(1).max(300).optional(),
       }),
     );
+    if (body.voice) {
+      const note = await UploadModel.findOne({ userId: userIdOf(req), path: body.voice, kind: 'voice' });
+      if (!note) throw badRequest('UPLOAD_INVALID', 'The voice note could not be found.');
+      const heard = (await transcribeAudio(await readFile(note.path), 'talk.m4a', note.mimeType || 'audio/mp4')).text.trim();
+      if (!heard) throw badRequest('NOTHING_HEARD', 'Sabi could not hear anything. Try again a bit closer.');
+      body.message = [heard, body.message].filter(Boolean).join('\n').slice(0, 4000);
+    }
     if (!body.message && body.attachments.length === 0) {
       throw badRequest('VALIDATION_ERROR', 'Write a message or add a photo or video.');
     }
