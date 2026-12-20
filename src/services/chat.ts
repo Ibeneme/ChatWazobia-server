@@ -937,6 +937,7 @@ export async function clearChatForMe(userId: string, chatId: string): Promise<Us
   user.clearedChats.set(messagesArrayID, new Date());
   user.pinnedChats = user.pinnedChats.filter((id) => id !== messagesArrayID);
   user.favouriteChats = user.favouriteChats.filter((id) => id !== messagesArrayID);
+  user.archivedChats = (user.archivedChats ?? []).filter((id) => id !== messagesArrayID);
   await user.save();
   await ConversationModel.updateOne({ messagesArrayID }, { $set: { [`unread.${userId}`]: 0 } });
   return user;

@@ -31,6 +31,7 @@ const chatId = z.string().regex(/^(?:[a-f0-9]{48}|g[a-f0-9]{24})$/);
 const peerId = z.string().regex(/^[a-f0-9]{24}$/);
 const MAX_PINNED = 5;
 const MAX_FAVOURITES = 100;
+const MAX_ARCHIVED = 500;
 const MAX_EMERGENCY = 5;
 const updateSchema = z
   .object({
@@ -45,6 +46,7 @@ const updateSchema = z
     handle: z.string().trim().max(21).optional(),
     pinnedChats: z.array(chatId).max(MAX_PINNED).optional(),
     favouriteChats: z.array(chatId).max(MAX_FAVOURITES).optional(),
+    archivedChats: z.array(chatId).max(MAX_ARCHIVED).optional(),
     pinnedCallPeers: z.array(peerId).max(MAX_PINNED).optional(),
     favouriteCallPeers: z.array(peerId).max(MAX_FAVOURITES).optional(),
     emergencyContacts: z.array(peerId).max(MAX_EMERGENCY).optional(),
@@ -179,6 +181,7 @@ router.put(
     if (body.promoPushes !== undefined) user.promoPushes = body.promoPushes;
     if (body.pinnedChats !== undefined) user.pinnedChats = [...new Set(body.pinnedChats)];
     if (body.favouriteChats !== undefined) user.favouriteChats = [...new Set(body.favouriteChats)];
+    if (body.archivedChats !== undefined) user.archivedChats = [...new Set(body.archivedChats)];
     if (body.pinnedCallPeers !== undefined) user.pinnedCallPeers = [...new Set(body.pinnedCallPeers)];
     if (body.favouriteCallPeers !== undefined) user.favouriteCallPeers = [...new Set(body.favouriteCallPeers)];
     if (body.emergencyContacts !== undefined) {

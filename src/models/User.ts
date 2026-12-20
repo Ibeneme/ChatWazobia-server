@@ -28,6 +28,8 @@ export interface IUser {
   pinnedChats: string[];
   /** Chats I starred, for the Favourites filter. */
   favouriteChats: string[];
+  /** Chats moved out of my main list into Archived; they stay there until I unarchive them. */
+  archivedChats: string[];
   /** People whose calls stay at the top of my call log. */
   pinnedCallPeers: string[];
   /** People starred in my call log, for its Favourites tab. */
@@ -76,6 +78,7 @@ const userSchema = new Schema<IUser>(
     promoPushes: { type: Boolean, default: true },
     pinnedChats: { type: [String], default: [] },
     favouriteChats: { type: [String], default: [] },
+    archivedChats: { type: [String], default: [] },
     pinnedCallPeers: { type: [String], default: [] },
     favouriteCallPeers: { type: [String], default: [] },
     emergencyContacts: { type: [String], default: [] },
@@ -124,6 +127,7 @@ export function toUserDto(user: UserDoc | (IUser & { _id: unknown })): UserDto {
     autoTranslate: user.autoTranslate ?? false,
     pinnedChats: user.pinnedChats ?? [],
     favouriteChats: user.favouriteChats ?? [],
+    archivedChats: user.archivedChats ?? [],
     pinnedCallPeers: user.pinnedCallPeers ?? [],
     hasHiddenPhrase: Boolean(user.hasHiddenPhrase),
     hiddenChatCount: user.hiddenChats ? (user.hiddenChats instanceof Map ? user.hiddenChats.size : Object.keys(user.hiddenChats).length) : 0,

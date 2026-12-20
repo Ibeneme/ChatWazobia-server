@@ -72,6 +72,7 @@ export async function resetHiddenPhrase(userId: string): Promise<UserDoc> {
     user.clearedChats.set(messagesArrayID, now);
     user.pinnedChats = user.pinnedChats.filter((id) => id !== messagesArrayID);
     user.favouriteChats = user.favouriteChats.filter((id) => id !== messagesArrayID);
+    user.archivedChats = (user.archivedChats ?? []).filter((id) => id !== messagesArrayID);
     user.hiddenChats.delete(messagesArrayID);
   }
   user.hasHiddenPhrase = false;

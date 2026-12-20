@@ -114,6 +114,8 @@ export interface User {
   pinnedChats: string[];
   /** Starred chats, for the Favourites filter. */
   favouriteChats: string[];
+  /** Chats moved out of the main list into Archived. */
+  archivedChats: string[];
   /** People whose calls stay at the top of the call log. */
   pinnedCallPeers: string[];
   /** People starred in the call log. */
