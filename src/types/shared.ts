@@ -771,6 +771,10 @@ export interface ServerToClientEvents {
   captureAttempt: (payload: { groupId: string; userId: string; name: string; kind: 'screenshot' | 'recording' }) => void;
   presence: (payload: PresencePayload) => void;
   userUpdated: (user: User) => void;
+  /** A new message from the official ChatWazobia AI chat. */
+  'official:message': (message: OfficialMessage) => void;
+  /** The official chat was made public or private, or a message was removed: load it again. */
+  'official:changed': () => void;
   'studio:progress': (job: StudioJob) => void;
   /** Sent after credits are spent or refilled. */
   'credits:update': (payload: CreditBalance) => void;
@@ -1086,4 +1090,25 @@ export interface AdminReport {
   /** Reports ever made about this person, and warnings they have had. */
   targetReports: number;
   targetWarnings: number;
+}
+
+/** A message from the official ChatWazobia AI chat (read-only). */
+export interface OfficialMessage {
+  _id: string;
+  text: string;
+  createdAt: string;
+}
+
+/** The official chat as I see it: hidden until it's public, unless I'm an admin or tester. */
+export interface OfficialSummary {
+  visible: boolean;
+  name: string;
+  last: OfficialMessage | null;
+  unread: number;
+}
+
+/** Admin view of the official chat's settings. */
+export interface OfficialSettings {
+  public: boolean;
+  testers: { _id: string; name: string; handle: string | null; phoneNumber: string; profilePictureUrl: string | null }[];
 }

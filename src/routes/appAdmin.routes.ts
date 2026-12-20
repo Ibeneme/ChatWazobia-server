@@ -8,6 +8,7 @@ import { PushTokenModel } from '../models/PushToken';
 import { UserModel } from '../models/User';
 import { draftPushes, getPlan, MAX_PER_DAY, recentAnnouncements, ROUTES, savePlan, sendAnnouncement, suggestedTimes } from '../services/marketing';
 import { warnUser } from '../services/moderation';
+import { adminSettings, deleteOfficial, sendOfficial, updateSettings } from '../services/official';
 import { badRequest, forbidden, notFound } from '../utils/errors';
 import { asyncHandler, sendSuccess } from '../utils/response';
 
@@ -73,6 +74,37 @@ router.post(
     );
     if (body.audience === 'selected' && !body.userIds?.length) throw badRequest('VALIDATION_ERROR', 'Pick at least one person.');
     sendSuccess(res, 'Sent', await sendAnnouncement(userIdOf(req), body));
+  }),
+);
+
+/** GET /api/admin-app/official → the official chat's settings (public, testers). */
+router.get('/official', asyncHandler(async (_req, res) => sendSuccess(res, 'Official', await adminSettings())));
+
+/** PUT /api/admin-app/official { public?, testerIds? } */
+router.put(
+  '/official',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(req, z.object({ public: z.boolean().optional(), testerIds: z.array(objectId).max(50).optional() }));
+    sendSuccess(res, 'Saved', await updateSettings(userIdOf(req), body));
+  }),
+);
+
+/** POST /api/admin-app/official/messages { text } → sent as ChatWazobia AI. */
+router.post(
+  '/official/messages',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(req, z.object({ text: z.string().trim().min(1).max(2000) }));
+    sendSuccess(res, 'Sent', await sendOfficial(userIdOf(req), body.text));
+  }),
+);
+
+/** DELETE /api/admin-app/official/messages/:id */
+router.delete(
+  '/official/messages/:id',
+  asyncHandler(async (req, res) => {
+    const id = objectId.parse(req.params.id);
+    await deleteOfficial(id);
+    sendSuccess(res, 'Deleted', null);
   }),
 );
 

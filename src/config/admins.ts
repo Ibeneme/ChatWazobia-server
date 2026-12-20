@@ -3,7 +3,7 @@ import { env } from './env';
 /** People who may use the admin tools, by the email on their account (set with sign-in codes). */
 const DEFAULT_ADMIN_EMAILS = ['ikennaibenemee@gmail.com', 'admin@boringthinkers.com'];
 
-const adminEmails = (): Set<string> =>
+export const adminEmails = (): Set<string> =>
   new Set(
     (env.ADMIN_EMAILS ? env.ADMIN_EMAILS.split(',') : DEFAULT_ADMIN_EMAILS).map((email) => email.trim().toLowerCase()).filter(Boolean),
   );

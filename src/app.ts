@@ -24,6 +24,7 @@ import moderationRoutes from './routes/moderation.routes';
 import uploadRoutes from './routes/upload.routes';
 import { aiConfigured } from './services/openai';
 import { LOCAL_UPLOAD_DIR } from './services/storage';
+import officialRoutes from './routes/official.routes';
 import appAdminRoutes from './routes/appAdmin.routes';
 import { authenticate } from './middleware/auth';
 import { languageDetails } from './services/languageInfo';
@@ -110,6 +111,7 @@ export function createApp(): Express {
   app.use('/api/credits', creditsRoutes);
   app.use('/api/moderation', moderationRoutes);
   app.use('/api/admin-app', appAdminRoutes);
+  app.use('/api/official', officialRoutes);
   app.use('/api/ai', aiRoutes);
   app.use('/api/games', gamesRoutes);
   app.use('/api/waitlist', waitlistRouter);

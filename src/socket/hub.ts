@@ -33,6 +33,11 @@ export function emitToUsers<E extends keyof ServerToClientEvents>(
   io.to(userIds.map(userRoom)).emit(event, ...args);
 }
 
+/** Emits to every connected device of everyone. */
+export function emitToAll<E extends keyof ServerToClientEvents>(event: E, ...args: Parameters<ServerToClientEvents[E]>): void {
+  io?.emit(event, ...args);
+}
+
 /** Closes every connection a user has open (after their account is deleted). */
 export function disconnectUser(userId: string): void {
   io?.in(userRoom(userId)).disconnectSockets(true);
