@@ -128,6 +128,14 @@ export async function previewScheduledInvite(userId: string, code: string): Prom
   return inviteDto(await callByCode(code), userId);
 }
 
+/** What the website shows for a call invite link: who invites you, when, and whether it's still open. */
+export async function publicCallInvite(code: string): Promise<{ type: string; at: string; organizerName: string; open: boolean }> {
+  const call = await callByCode(code);
+  const organizer = await UserModel.findById(call.organizerId).select('username');
+  const open = call.status === 'scheduled' && !call.inviteeId && call.at.getTime() > Date.now() - LISTED_AFTER_MS;
+  return { type: call.type, at: call.at.toISOString(), organizerName: organizer?.username ?? '', open };
+}
+
 /** Takes the invitation: the call shows in my calls and I'm reminded too. One person per call. */
 export async function acceptScheduledInvite(userId: string, code: string): Promise<ScheduledCall> {
   const call = await callByCode(code);

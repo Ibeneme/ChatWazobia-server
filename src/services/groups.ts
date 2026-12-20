@@ -375,6 +375,12 @@ async function groupByCode(code: string): Promise<GroupDoc> {
   return group;
 }
 
+/** What the website shows for a group invite link to someone not signed in: no member details. */
+export async function publicGroupInvite(code: string): Promise<{ name: string; description: string; avatarUrl: string | null; memberCount: number; needsApproval: boolean }> {
+  const group = await groupByCode(code);
+  return { name: group.name, description: group.description ?? '', avatarUrl: group.avatarUrl ?? null, memberCount: group.members.length, needsApproval: Boolean(group.approveMembers) };
+}
+
 /** The group's invite link code; any member can share it, only admins can make a new one. */
 export async function groupInviteCode(userId: string, groupId: string, reset: boolean): Promise<string> {
   const group = await loadGroup(groupId);

@@ -24,6 +24,7 @@ import moderationRoutes from './routes/moderation.routes';
 import uploadRoutes from './routes/upload.routes';
 import { aiConfigured } from './services/openai';
 import { LOCAL_UPLOAD_DIR } from './services/storage';
+import publicInvitesRoutes from './routes/publicInvites.routes';
 import officialRoutes from './routes/official.routes';
 import appAdminRoutes from './routes/appAdmin.routes';
 import { authenticate } from './middleware/auth';
@@ -104,6 +105,7 @@ export function createApp(): Express {
   app.use('/api/users', usersRoutes);
   app.use('/api/pro-profile', proProfileRouter);
   app.use('/api/public/profiles', publicProfileRouter);
+  app.use('/api/public/invites', publicInvitesRoutes);
   app.use('/api/groups', groupRoutes);
   app.use('/api/uploads', uploadRoutes);
   app.use('/api/calls', callRoutes);

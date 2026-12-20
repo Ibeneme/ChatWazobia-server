@@ -45,6 +45,12 @@ describe('group invite links', () => {
     assert.equal(preview.data?.invite.isMember, false);
     assert.ok(preview.data?.invite.sample.every((peer) => peer.phoneNumber === ''));
 
+    // The website's page, signed out: name and size only.
+    const open = await call<{ name: string; memberCount: number }>('GET', `/api/public/invites/group/${code}`);
+    assert.equal(open.data?.name, 'Lagos crew');
+    assert.equal(open.data?.memberCount, 1);
+    assert.equal((await call('GET', '/api/public/invites/group/nosuchcode1')).status, 404);
+
     const joined = await call<{ status: string }>('POST', `/api/groups/invite/${code}/join`, { token: bayo.accessToken });
     assert.equal(joined.data?.status, 'joined');
     assert.ok((await memberIdsOf(ada, group._id)).includes(bayo.user._id));
