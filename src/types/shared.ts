@@ -38,6 +38,8 @@ export type ErrorCode =
   | 'NOT_ON_CHATWAZOBIA'
   | 'UPLOAD_INVALID'
   | 'NOTHING_HEARD'
+  | 'BILLING_UNAVAILABLE'
+  | 'BILLING_FAILED'
   | 'CANNOT_FORWARD'
   | 'RECALL_EXPIRED'
   | 'ACCOUNT_DELETED'
@@ -497,6 +499,12 @@ export interface CreditBalance {
   shareable: number;
   /** Most CWC that can be sent per Lagos day. */
   dailySendLimit: number;
+  /** ISO time a paid plan ends unless it renews; null on free. */
+  planUntil?: string | null;
+  /** The paid plan renews by itself each month. */
+  renewing?: boolean;
+  /** Payments are switched on, so plans can be bought in the app. */
+  billing?: boolean;
 }
 
 export interface CreditTransfer {

@@ -14,6 +14,14 @@ export interface ICreditAccount {
   sentDay: string;
   /** CWC sent on `sentDay`, for the daily sending limit. */
   sentToday: number;
+  /** When the paid plan ends unless it renews; null on free. */
+  planUntil: Date | null;
+  /** The paid plan renews by itself each month (false once cancelled). */
+  renewing: boolean;
+  paystackCustomer: string | null;
+  subscriptionCode: string | null;
+  /** Paystack's token for cancelling the subscription. */
+  emailToken: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,6 +37,11 @@ const creditAccountSchema = new Schema<ICreditAccount>(
     coins: { type: Number, default: 0, min: 0 },
     sentDay: { type: String, default: '' },
     sentToday: { type: Number, default: 0, min: 0 },
+    planUntil: { type: Date, default: null },
+    renewing: { type: Boolean, default: false },
+    paystackCustomer: { type: String, default: null, index: true },
+    subscriptionCode: { type: String, default: null },
+    emailToken: { type: String, default: null },
   },
   { timestamps: true },
 );

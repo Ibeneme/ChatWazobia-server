@@ -18,6 +18,8 @@ const TEST_ENV: Record<string, string> = {
   EMAIL_USER: '',
   EMAIL_PASS: '',
   DELETED_READER_EMAILS: 'reader@example.com',
+  // A made-up key: only signs the test's own webhooks, never reaches Paystack.
+  PAYSTACK_SECRET_KEY: 'sk_test_local_signing_only',
   TEST_OTP: '424242',
   OPENAI_API_KEY: '',
   B2_KEY_ID: '',

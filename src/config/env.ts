@@ -87,6 +87,8 @@ const schema = z.object({
   /** Comma-separated admin emails; defaults to the two in config/admins.ts. */
   ADMIN_EMAILS: optional,
   DELETED_READER_EMAILS: optional,
+  /** Paystack secret key (sk_live_… or sk_test_…). Without it plans can't be bought. */
+  PAYSTACK_SECRET_KEY: optional,
 });
 
 const parsed = schema.safeParse(process.env);

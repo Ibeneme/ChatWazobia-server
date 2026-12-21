@@ -20,6 +20,7 @@ import messageRoutes from './routes/message.routes';
 import groupRoutes from './routes/group.routes';
 import pushRoutes from './routes/push.routes';
 import creditsRoutes from './routes/credits.routes';
+import billingRoutes, { paystackWebhook } from './routes/billing.routes';
 import moderationRoutes from './routes/moderation.routes';
 import uploadRoutes from './routes/upload.routes';
 import { aiConfigured } from './services/openai';
@@ -49,6 +50,8 @@ export function createApp(): Express {
     }),
   );
   app.use(compression());
+  // Paystack signs the raw body, so its webhook is read before JSON parsing.
+  app.post('/api/billing/paystack/webhook', ...paystackWebhook);
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/', (_req, res) => {
@@ -111,6 +114,7 @@ export function createApp(): Express {
   app.use('/api/calls', callRoutes);
   app.use('/api/push', pushRoutes);
   app.use('/api/credits', creditsRoutes);
+  app.use('/api/billing', billingRoutes);
   app.use('/api/moderation', moderationRoutes);
   app.use('/api/admin-app', appAdminRoutes);
   app.use('/api/official', officialRoutes);
